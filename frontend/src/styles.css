@@ -100,16 +100,17 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .submit:hover:not(:disabled) { filter: brightness(1.1); }
 .submit:disabled { background: var(--raised); color: var(--muted); }
 
-.curve { padding: 12px 16px 4px; max-width: 760px; }
-.curve figcaption { color: var(--muted); }
-.curve svg { display: block; width: 100%; }
-.curve text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.curve .value { fill: var(--text); font-weight: 600; }
-.curve .grid { stroke: var(--line); }
-.curve .crosshair { stroke: var(--muted); }
-.curve .line { fill: none; stroke: var(--buy); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.curve .dot { fill: var(--buy); stroke: var(--surface); stroke-width: 2; }
-.curve g:focus { outline: none; }
+.charts { display: flex; border-top: 1px solid var(--line); flex-shrink: 0; }
+.charts figure { flex: 1; min-width: 0; padding: 10px 16px 6px; position: relative; }
+.charts figcaption { color: var(--muted); }
+.charts svg { display: block; width: 100%; }
+.charts text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.charts .value { fill: var(--text); font-weight: 600; }
+.charts .grid { stroke: var(--line); }
+.charts .crosshair { stroke: var(--muted); }
+.charts .line { fill: none; stroke: var(--buy); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.charts .dot { fill: var(--buy); stroke: var(--surface); stroke-width: 2; }
+.charts g:focus { outline: none; }
 
 @media (max-width: 900px) {
   .app { height: auto; }
@@ -118,6 +119,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
   .kill { margin-left: auto; }
   main { display: flex; flex-direction: column; }
   .ticket { overflow: visible; }
+  .charts { flex-direction: column; }
 }
 .actions { display: inline-flex; gap: 6px; }
 .amend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 4px 0; }
@@ -131,5 +133,8 @@ progress::-moz-progress-bar { background: var(--text); }
 .risk input { width: 120px; text-align: right; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
 .risk .note { padding-bottom: 8px; }
 .risk .buttons { display: flex; align-items: center; gap: 8px; padding: 0 16px 16px; }
-.shock { padding: 12px 16px; border-top: 1px solid var(--line); }
+.shock { padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .shock input { width: 72px; }
+.charts .average { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.tip { position: absolute; pointer-events: none; background: var(--raised); border-radius: 4px; padding: 3px 8px; white-space: nowrap; color: var(--muted); }
+.tip strong { color: var(--text); }

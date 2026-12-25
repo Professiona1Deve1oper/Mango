@@ -32,6 +32,16 @@ def test_errors(client):
     assert client.post("/api/orders", json=order(quantity="2")).status_code == 409
 
 
+def test_history_grows_and_unknown_symbols_are_empty():
+    sim = Simulation(seed=1)
+    for _ in range(8):
+        sim.tick()
+    assert len(sim.history["EUR/USD"]) == 3
+    with TestClient(create_app(seed=1)) as client:
+        assert len(client.get("/api/history", params={"symbol": "EUR/USD"}).json()) >= 1
+        assert client.get("/api/history", params={"symbol": "nope"}).json() == []
+
+
 def test_stream_sends_updates(client):
     with client.websocket_connect("/ws") as ws:
         first, second = ws.receive_json(mode="binary"), ws.receive_json(mode="binary")

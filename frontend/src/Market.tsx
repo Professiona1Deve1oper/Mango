@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { AssetClass, Instrument, MarketRow, Side } from "./api";
+import type { AssetClass, Instrument, MarketRow, Position, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
+import { PriceChart } from "./PriceChart";
 import { type CurvePoint, YieldCurve } from "./YieldCurve";
 
 export const TABS: { id: AssetClass; label: string }[] = [
@@ -78,15 +79,17 @@ interface Props {
   tab: AssetClass;
   onTab: (tab: AssetClass) => void;
   selected: string;
+  position: Position | undefined;
   onPick: (symbol: string, side?: Side) => void;
 }
 
-export function Market({ instruments, rows, tab, onTab, selected, onPick }: Props) {
+export function Market({ instruments, rows, tab, onTab, selected, position, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
     return i && row.listed ? [{ i, row }] : [];
   });
   const shown = listed.filter(({ i }) => i.asset_class === tab);
+  const current = listed.find(({ i }) => i.symbol === selected);
   const columns = COLUMNS[tab];
   const isRate = tab === "REPO" || tab === "YIELD";
   const curve: CurvePoint[] = listed.flatMap(({ i, row }) =>
@@ -105,7 +108,6 @@ export function Market({ instruments, rows, tab, onTab, selected, onPick }: Prop
         ))}
       </nav>
       <div className="scroll">
-        {tab === "YIELD" && <YieldCurve points={curve} />}
         <table>
           <thead>
             <tr>
@@ -151,6 +153,13 @@ export function Market({ instruments, rows, tab, onTab, selected, onPick }: Prop
         </table>
         {tab === "YIELD" && (
           <p className="note">To trade the curve itself, use the Bonds tab. Bond orders can be entered by yield.</p>
+        )}
+      </div>
+      <div className="charts">
+        {tab === "YIELD" && <YieldCurve points={curve} />}
+        {current && (
+          <PriceChart key={selected} instrument={current.i} mid={mid(current.row)}
+            average={position && Number(position.quantity) ? Number(position.average_price) : undefined} />
         )}
       </div>
     </section>

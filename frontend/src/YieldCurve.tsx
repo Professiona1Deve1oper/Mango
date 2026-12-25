@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { number } from "./format";
+import { useWidth } from "./useWidth";
 
 export interface CurvePoint {
   tenor: number;
@@ -7,15 +8,13 @@ export interface CurvePoint {
   symbol: string;
 }
 
-const W = 640;
-const H = 200;
-const PAD = { left: 44, right: 40, top: 24, bottom: 28 };
+const H = 150;
+const PAD = { left: 44, right: 40, top: 22, bottom: 24 };
 const MAX_TENOR = 30;
 
 export function YieldCurve({ points }: { points: CurvePoint[] }) {
   const [active, setActive] = useState<number>();
-  if (points.length < 2) return null;
-
+  const [figure, W] = useWidth();
   const yields = points.map((p) => p.yield);
   // Quarter-point gridlines, with room around the line.
   const low = Math.floor(Math.min(...yields) * 4 - 0.5) / 4;
@@ -28,9 +27,9 @@ export function YieldCurve({ points }: { points: CurvePoint[] }) {
   const y = (v: number) => PAD.top + ((high - v) / (high - low)) * (H - PAD.top - PAD.bottom);
 
   return (
-    <figure className="curve">
+    <figure ref={figure}>
       <figcaption>US Treasury yield curve, % by years to maturity (simulated)</figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} onPointerLeave={() => setActive(undefined)}>
+      <svg width={W} height={H} onPointerLeave={() => setActive(undefined)}>
         {ticks.map((t) => (
           <g key={t}>
             <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />

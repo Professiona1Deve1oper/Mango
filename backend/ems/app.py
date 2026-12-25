@@ -5,6 +5,7 @@ import contextlib
 import itertools
 import json
 import logging
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -37,6 +38,8 @@ log = logging.getLogger(__name__)
 
 TICK_SECONDS = 0.5
 SAVE_MARKET_EVERY = 10  # ticks
+CHART_EVERY = 4  # ticks
+CHART_POINTS = 1800  # an hour
 HISTORY = 200  # closed orders and fills sent to the screen
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -97,6 +100,11 @@ class Simulation:
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
             self.market.restore(saved)
+        # Mid prices for the chart, as (milliseconds, price). Not kept over a restart.
+        self.history: defaultdict[str, deque[tuple[int, float]]] = defaultdict(
+            lambda: deque(maxlen=CHART_POINTS)
+        )
+        self._ticks = itertools.count()
         self._update_quotes()
         self.engine.resume()
         self.algos.stop_interrupted()
@@ -110,6 +118,8 @@ class Simulation:
         if dates.trade_date() != self.engine.date:
             self.listed = build_catalog(dates.trade_date())
             self.engine.roll(self.listed)
+            for symbol in self.history.keys() - self.engine.quotes.keys():
+                del self.history[symbol]
         self._update_quotes()
         self.algos.tick()
 
@@ -119,6 +129,9 @@ class Simulation:
         # Catalogue order, so the screen does not shuffle.
         quotes = self.market.tick(i for s, i in instruments.items() if s in quoted)
         self.engine.on_quotes(quotes)
+        if next(self._ticks) % CHART_EVERY == 0:
+            for q in quotes:
+                self.history[q.symbol].append((int(q.ts.timestamp() * 1000), float(q.mid)))
         for quote in quotes:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
 
@@ -189,6 +202,10 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
     @app.get("/api/snapshot")
     async def snapshot() -> Snapshot:
         return simulation.snapshot()
+
+    @app.get("/api/history")
+    async def history(symbol: str) -> list[tuple[int, float]]:
+        return list(simulation.history.get(symbol, ()))
 
     @app.post("/api/orders")
     async def submit(request: OrderRequest) -> Order:

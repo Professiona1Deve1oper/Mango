@@ -35,6 +35,18 @@ export function Stress({ results }: { results: StressResult[] }) {
 
   return (
     <>
+      <form className="amend shock" onSubmit={run}>
+        <strong>Try your own</strong>
+        {PARTS.map(([key, label, unit]) => (
+          <label key={key}>
+            {label} {unit.trim()}
+            <input type="number" step="any" placeholder="0" value={inputs[key] ?? ""}
+              onChange={(e) => setInputs({ ...inputs, [key]: e.target.value })} />
+          </label>
+        ))}
+        <button className="action">Run</button>
+        {error && <span role="alert" className="loss">{error}</span>}
+      </form>
       <table>
         <thead>
           <tr>
@@ -59,18 +71,6 @@ export function Stress({ results }: { results: StressResult[] }) {
           ))}
         </tbody>
       </table>
-      <form className="amend shock" onSubmit={run}>
-        <strong>Try your own</strong>
-        {PARTS.map(([key, label, unit]) => (
-          <label key={key}>
-            {label} {unit.trim()}
-            <input type="number" step="any" placeholder="0" value={inputs[key] ?? ""}
-              onChange={(e) => setInputs({ ...inputs, [key]: e.target.value })} />
-          </label>
-        ))}
-        <button className="action">Run</button>
-        {error && <span role="alert" className="loss">{error}</span>}
-      </form>
     </>
   );
 }

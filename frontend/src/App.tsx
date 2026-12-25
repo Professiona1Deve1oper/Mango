@@ -75,7 +75,8 @@ export function App() {
 
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
-          selected={instrument.symbol} onPick={choose} />
+          selected={instrument.symbol}
+          position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
