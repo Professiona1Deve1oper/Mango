@@ -5,5 +5,11 @@ const backend = "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { "/api": backend, "/ws": { target: backend, ws: true } } },
+  server: {
+    proxy: {
+      // The backend refuses other sites by comparing host and origin, so pass the host on as it is.
+      "/api": { target: backend, changeOrigin: false },
+      "/ws": { target: backend, changeOrigin: false, ws: true },
+    },
+  },
 });
