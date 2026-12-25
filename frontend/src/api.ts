@@ -123,7 +123,7 @@ export interface Settlement {
   ts: string;
 }
 
-export type Strategy = "TWAP" | "ICEBERG" | "EXIT";
+export type Strategy = "TWAP" | "ICEBERG" | "EXIT" | "CLOSE";
 
 export interface AlgoRequest {
   strategy: Strategy;

@@ -45,6 +45,7 @@ interface Props {
 
 export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: Props) {
   const [tab, setTab] = useState<Tab>("positions");
+  const [closing, setClosing] = useState(false);
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
   const running = snapshot.algos.filter((a) => a.algo.status === "RUNNING").length;
   const waiting = snapshot.alerts.filter((a) => !a.reached_at).length;
@@ -53,6 +54,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
   const positions = snapshot.positions.filter(
     (p) => instruments.has(p.symbol) && (Number(p.quantity) !== 0 || listed.has(p.symbol)),
   );
+  const open = positions.filter((p) => Number(p.quantity) !== 0);
   const run = (path: string) => post(path).catch((e: Error) => onError(e.message));
 
   const tabs: [Tab, string][] = [
@@ -85,6 +87,11 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
             Cancel all
           </button>
         )}
+        {tab === "positions" && open.length > 0 && (
+          <button className="action" aria-expanded={closing} onClick={() => setClosing(!closing)}>
+            Close all…
+          </button>
+        )}
         {(EXPORTED as string[]).includes(tab) && (
           <a className="action" href={`/api/export/${tab}.csv`} download>
             Download CSV
@@ -92,6 +99,9 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         )}
       </div>
       <div className="scroll">
+        {tab === "positions" && closing && (
+          <CloseAll count={open.length} onDone={() => setClosing(false)} onError={onError} />
+        )}
         {tab === "positions" && <Hedges snapshot={snapshot} instruments={instruments} onTicket={onTicket} />}
         {tab === "positions" && (
           <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
@@ -116,6 +126,36 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>
+  );
+}
+
+function CloseAll({ count, onDone, onError }: {
+  count: number;
+  onDone: () => void;
+  onError: Props["onError"];
+}) {
+  const [busy, setBusy] = useState(false);
+
+  async function close() {
+    setBusy(true);
+    try {
+      const left = await post<string[]>("/api/close-all");
+      if (left.length) onError(`These stay open, as they can no longer be traded or end by themselves: ${left.join(", ")}`);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+    onDone();
+  }
+
+  return (
+    <div className="hedges" role="alertdialog" aria-label="Close all positions">
+      <span>
+        Close {count === 1 ? "the position" : `all ${count} positions`} at the market price, and cancel every
+        working order and algorithm? Repos stay until they end.
+      </span>
+      <button className="action danger" disabled={busy} onClick={close}>Close all now</button>
+      <button className="action" autoFocus onClick={onDone}>Keep them</button>
+    </div>
   );
 }
 
@@ -178,7 +218,7 @@ function Positions({ rows, instruments, algos, listed, onClose }: {
           const flat = Number(p.quantity) === 0;
           const exit = algos.find(
             ({ algo }) =>
-              algo.status === "RUNNING" && algo.request.strategy === "EXIT" && algo.request.symbol === p.symbol,
+              algo.status === "RUNNING" && ["EXIT", "CLOSE"].includes(algo.request.strategy) && algo.request.symbol === p.symbol,
           );
           return (
             <Fragment key={p.symbol}>
@@ -232,6 +272,7 @@ function Positions({ rows, instruments, algos, listed, onClose }: {
 
 function exitPlan({ algo, stop_price }: AlgoView, i: Instrument): string {
   const { take_profit, trail_by } = algo.request;
+  if (algo.request.strategy === "CLOSE") return "Closing";
   if (algo.triggered && algo.status === "RUNNING") return "Stop reached, closing";
   return [
     take_profit && `target ${price(take_profit, i)}`,
@@ -405,6 +446,7 @@ function Algos({ rows, instruments, onCancel }: {
               <td className="text">
                 {r.strategy === "TWAP" && `TWAP, ${r.slices} slices until ${time(ends_at!)}`}
                 {r.strategy === "ICEBERG" && `Iceberg, ${quantity(r.display_quantity!)} at a time`}
+                {r.strategy === "CLOSE" && "Close now"}
                 {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
               </td>

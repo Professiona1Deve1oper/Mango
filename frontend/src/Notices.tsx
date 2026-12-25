@@ -35,7 +35,7 @@ function news(before: Snapshot, after: Snapshot, instruments: Map<string, Instru
   const algos = new Map(before.algos.map((a) => [a.algo.id, a.algo.status]));
   for (const { algo } of after.algos) {
     if (algos.get(algo.id) !== "RUNNING" || algo.status === "RUNNING" || algo.status === "CANCELED") continue;
-    const what = algo.request.strategy === "EXIT" ? `Exit on ${algo.request.symbol}` : `${algo.id} ${algo.request.symbol}`;
+    const what = ["EXIT", "CLOSE"].includes(algo.request.strategy) ? `Exit on ${algo.request.symbol}` : `${algo.id} ${algo.request.symbol}`;
     found.push(algo.reason ? `${what}: ${algo.reason}` : `${what} has completed`);
   }
 

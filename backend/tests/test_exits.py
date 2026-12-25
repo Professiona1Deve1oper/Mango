@@ -1,11 +1,13 @@
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal as D
 
 import pytest
 from pydantic import ValidationError
 
+from ems import engine
 from ems.algos import AlgoManager, AlgoRefused, AlgoRequest
-from ems.domain import AssetClass, OrderRequest
+from ems.domain import AssetClass, OrderRequest, now
 from ems.store import Store
 from tests.conftest import Desk
 
@@ -134,6 +136,55 @@ def test_attached_exit_survives_a_restart():
     algos = AlgoManager(once_more.engine)
     move(once_more, algos, 89)
     assert (held(once_more), len(exits(algos))) == (0, 1)
+
+
+def test_close_all(desk, flat):
+    desk.quote("AAPL", 100, 100)
+    desk.quote("EUR/USD", "1.08", "1.0801")
+    repo = desk.symbol("REPO GC O/N")
+    desk.quote(repo, "3.70", "3.70")
+    desk.send("SELL", 100_000, "EUR/USD")
+    desk.send("BUY", 1_000_000, repo)
+    enter(desk, flat, take_profit=110)
+    waiting = desk.send("BUY", 10, "AAPL", "LIMIT", limit_price=90)
+    assert flat.close_all() == [repo]
+    flat.tick()
+    assert (held(desk), desk.position("EUR/USD").quantity) == (0, 0)
+    assert waiting.reason == "All positions are being closed"
+    assert not desk.engine.open_orders()
+    assert not [v for v in flat.views() if v.algo.status == "RUNNING"]
+
+
+def test_close_all_splits_what_is_over_the_order_limit(desk, flat):
+    for n in range(3):
+        desk.send("BUY", 9_000, "AAPL")
+    flat.close_all()
+    for _ in range(5):
+        flat.tick()
+    assert held(desk) == 0
+    assert max(o.quantity for o in desk.engine.orders.values() if o.side == "SELL") < 10_000
+
+
+def test_close_all_needs_trading_to_be_on(desk, flat):
+    desk.send("BUY", 10, "AAPL")
+    desk.engine.set_kill_switch(True)
+    with pytest.raises(AlgoRefused, match="Resume"):
+        flat.close_all()
+
+
+def test_retries_slow_down_when_nothing_fills(desk, flat, monkeypatch):
+    desk.send("BUY", 100, "AAPL")
+    desk.quote("AAPL", 100, 100, size=0)
+    flat.close_all()
+    start = now()
+    for second in range(600):
+        monkeypatch.setattr(engine, "now", lambda at=start + timedelta(seconds=second): at)
+        desk.quote("AAPL", 100, 100, size=0)
+        flat.tick(start + timedelta(seconds=second))
+    assert 3 < len(desk.engine.orders) < 20
+    desk.quote("AAPL", 100, 100)
+    flat.tick(start + timedelta(seconds=700))
+    assert held(desk) == 0
 
 
 def test_target_fills_and_the_stop_goes_away(desk, algos):

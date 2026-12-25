@@ -29,7 +29,7 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
 };
 
 /** Exits are set up from a position instead. */
-type TicketStrategy = Exclude<Strategy, "EXIT"> | "RFQ" | "NONE";
+type TicketStrategy = Exclude<Strategy, "EXIT" | "CLOSE"> | "RFQ" | "NONE";
 
 interface Result {
   ok: boolean;

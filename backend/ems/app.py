@@ -546,6 +546,16 @@ def create_app(
         engine.cancel_all()
         await publish()
 
+    @app.post("/api/close-all")
+    async def close_all() -> list[str]:
+        """Close every position at the market. Returns those that have to stay open."""
+        try:
+            return simulation.algos.close_all()
+        except AlgoRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        finally:
+            await publish()
+
     @app.post("/api/algos")
     async def start_algo(request: AlgoRequest) -> Algo:
         try:

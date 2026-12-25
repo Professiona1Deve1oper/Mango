@@ -127,6 +127,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .ticket label.check { display: flex; align-items: center; gap: 8px; }
 .ticket .check input { width: auto; }
 .ticket .exit { display: grid; gap: 12px; padding-left: 12px; border-left: 2px solid var(--line); }
+.action.danger { border-color: var(--loss); color: var(--loss); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 progress { appearance: none; width: 90px; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); vertical-align: middle; margin-right: 6px; }
 progress::-webkit-progress-bar { background: var(--line); }

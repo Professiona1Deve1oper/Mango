@@ -38,6 +38,11 @@ class Strategy(StrEnum):
     TWAP = "TWAP"  # equal slices, evenly spaced over a period
     ICEBERG = "ICEBERG"  # rests at a limit, showing only part of its size
     EXIT = "EXIT"  # closes a position at a profit target or a stop
+    CLOSE = "CLOSE"  # closes a position now, in pieces if it is large
+
+
+CLOSING = (Strategy.EXIT, Strategy.CLOSE)
+SLOWEST_RETRY = 60  # seconds, when nothing is filling
 
 
 class AlgoStatus(StrEnum):
@@ -76,6 +81,8 @@ class AlgoRequest(BaseModel):
             )
             if self.limit_price:
                 raise ValueError("An exit takes a profit target, not a limit price")
+        elif self.strategy is Strategy.CLOSE:
+            pass
         elif self.limit_price is None or self.display_quantity is None:
             raise ValueError("An iceberg needs a limit price and a quantity to show")
         elif self.display_quantity > self.quantity:
@@ -159,7 +166,7 @@ class AlgoManager:
         Exits carry on: dropping someone's stop would be the greater surprise.
         """
         for algo in self._running():
-            if algo.request.strategy is not Strategy.EXIT:
+            if algo.request.strategy not in CLOSING:
                 self._finish(algo, AlgoStatus.STOPPED, "The server restarted")
 
     def start(self, request: AlgoRequest) -> Algo:
@@ -170,7 +177,7 @@ class AlgoManager:
         instrument = self._engine.instruments.get(request.symbol)
         if instrument and (request.display_quantity or ZERO) % instrument.lot:
             raise AlgoRefused(f"Shown quantity must be a multiple of {instrument.lot:f}")
-        if request.strategy is Strategy.EXIT:
+        if request.strategy in CLOSING:
             reason = self._why_not_exit(request)
         else:
             reason = self._engine.why_not(self._child_request(request, request.quantity))
@@ -184,6 +191,7 @@ class AlgoManager:
             request,
             arrival_price=self._engine.quotes[request.symbol].mid,
             entry_id=entry_id,
+            triggered=request.strategy is Strategy.CLOSE,
         )
         self._algos[algo.id] = self._by_client_id[request.client_order_id] = algo
         self._save(algo)
@@ -248,7 +256,7 @@ class AlgoManager:
 
     def _has_exit(self, symbol: str) -> bool:
         return any(e.symbol == symbol for e in self._entries.values()) or any(
-            a.request.strategy is Strategy.EXIT and a.request.symbol == symbol
+            a.request.strategy in CLOSING and a.request.symbol == symbol
             for a in self._running()
         )
 
@@ -271,6 +279,35 @@ class AlgoManager:
 
     def cancel_all(self) -> None:
         self._finish_all(AlgoStatus.CANCELED, "Cancelled by user")
+
+    def close_all(self) -> list[str]:
+        """Cancel everything working and close every position. Returns what is left
+        open: repos, which end by themselves, and what can no longer trade."""
+        if self._engine.kill_switch:
+            raise AlgoRefused("Trading is stopped. Resume it first, then close")
+        self._finish_all(AlgoStatus.CANCELED, "All positions are being closed")
+        self._entries.clear()
+        for order in self._engine.open_orders():
+            self._engine.cancel(order.id, "All positions are being closed")
+        left = []
+        for symbol, position in list(self._engine.positions.items()):
+            if not position.quantity:
+                continue
+            is_repo = position.instrument.asset_class is AssetClass.REPO
+            if is_repo or self._engine.is_closed(symbol) or symbol not in self._engine.quotes:
+                left.append(symbol)
+                continue
+            algo = self._add(
+                AlgoRequest(
+                    client_order_id=uuid4().hex,
+                    strategy=Strategy.CLOSE,
+                    symbol=symbol,
+                    side=Side.SELL if position.quantity > 0 else Side.BUY,
+                    quantity=abs(position.quantity),
+                )
+            )
+            self._work(algo, algo.created_at)
+        return left
 
     def tick(self, at: datetime | None = None) -> None:
         self._start_exits()
@@ -318,8 +355,8 @@ class AlgoManager:
                 self._work_twap(algo, at)
             case Strategy.ICEBERG:
                 self._work_iceberg(algo)
-            case Strategy.EXIT:
-                self._work_exit(algo)
+            case Strategy.EXIT | Strategy.CLOSE:
+                self._work_exit(algo, at)
         if algo.status is not AlgoStatus.RUNNING or self._stop_if_blocked(algo):
             return
         if self._filled(algo) >= self._total(algo):
@@ -353,7 +390,7 @@ class AlgoManager:
         lot = self._engine.instruments[r.symbol].lot
         target = (r.quantity * due / r.slices / lot).to_integral_value(ROUND_CEILING) * lot
         behind = min(target, r.quantity) - self._filled(algo)
-        if behind <= 0:
+        if behind <= 0 or self._should_wait(algo, at):
             return
         if r.limit_price is not None:
             quote = self._engine.quotes[r.symbol]
@@ -361,6 +398,17 @@ class AlgoManager:
             if (touch - r.limit_price) * r.side.sign > 0:
                 return  # through our limit; try again on the next price
         self._send(algo, behind, TimeInForce.IOC)
+
+    def _should_wait(self, algo: Algo, at: datetime) -> bool:
+        """Slow down when orders come back unfilled, as when the market is closed."""
+        children = self._children[algo.id]
+        unfilled = sum(
+            1 for _ in itertools.takewhile(lambda o: not o.filled_quantity, reversed(children))
+        )
+        if not unfilled:
+            return False
+        pause = min(2 ** min(unfilled - 1, 10), SLOWEST_RETRY)
+        return at < children[-1].events[-1].ts + timedelta(seconds=pause)
 
     def _work_iceberg(self, algo: Algo) -> None:
         r = algo.request
@@ -395,7 +443,7 @@ class AlgoManager:
             return f"The target is already reached; the price is {touch:f}"
         return None
 
-    def _work_exit(self, algo: Algo) -> None:
+    def _work_exit(self, algo: Algo, at: datetime) -> None:
         """Rest the target at the venue and watch the stop here.
 
         The two are never both live orders, so they cannot both fill.
@@ -441,7 +489,10 @@ class AlgoManager:
         if resting or wanted <= 0:
             return
         if algo.triggered:
-            self._send(algo, wanted, TimeInForce.IOC)
+            last = next(reversed(self._children[algo.id]), None)
+            tried = last is not None and last.time_in_force is TimeInForce.IOC
+            if not (tried and self._should_wait(algo, at)):
+                self._send(algo, wanted, TimeInForce.IOC)
         elif r.take_profit:
             self._send(algo, wanted, TimeInForce.GTC, limit=r.take_profit)
 
