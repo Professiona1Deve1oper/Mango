@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS ledger (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS algos (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS days (date TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, body TEXT NOT NULL);
 """
 
@@ -102,6 +103,14 @@ class Store:
 
     def save_algo(self, id: str, body: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO algos VALUES (?, ?)", (id, body))
+
+    def days(self, last: int) -> list[tuple[str, str]]:
+        """The most recent days on record, oldest first."""
+        rows = self._db.execute("SELECT date, body FROM days ORDER BY date DESC LIMIT ?", (last,))
+        return rows.fetchall()[::-1]
+
+    def save_day(self, date: str, body: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO days VALUES (?, ?)", (date, body))
 
     def get(self, name: str) -> str | None:
         row = self._db.execute("SELECT body FROM settings WHERE name = ?", (name,)).fetchone()

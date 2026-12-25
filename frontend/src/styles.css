@@ -140,3 +140,7 @@ progress::-moz-progress-bar { background: var(--text); }
 .charts .average { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .tip { position: absolute; pointer-events: none; background: var(--raised); border-radius: 4px; padding: 3px 8px; white-space: nowrap; color: var(--muted); }
 .tip strong { color: var(--text); }
+.bar { position: relative; width: 220px; height: 12px; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+.bar i { position: absolute; top: 0; bottom: 0; }
+.bar .up { background: var(--gain); border-radius: 0 4px 4px 0; }
+.bar .down { background: var(--loss); border-radius: 4px 0 0 4px; }

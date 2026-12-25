@@ -178,3 +178,26 @@ def test_a_year_of_holding_everything(clock):
     assert set(sim.engine.quotes) == sim.engine.needs_quotes(sim.listed.keys())
     kinds = {s.kind for s in sim.engine.settlements}
     assert kinds >= {"COUPON", "REPO_END", "EXPIRY", "EXERCISE", "ASSIGNMENT"}
+
+
+def test_daily_results_add_up_and_survive_a_restart(clock, tmp_path):
+    sim = Simulation(seed=1, store=Store(tmp_path / "x.db"))
+    sim.engine.submit(
+        OrderRequest(client_order_id="a", symbol="AAPL", side="BUY", type="MARKET", quantity=100)
+    )
+    for day in (14, 15, 16):
+        clock.set(2026, 12, day)
+        for _ in range(20):
+            sim.tick()
+        sim.save_market()
+    days = sim.snapshot().days
+    assert [d.date.day for d in days] == [16, 15, 14]
+    assert sum(d.net_pnl for d in days) == days[0].total == sim.snapshot().account.net_pnl
+    assert (days[2].commission, days[0].commission) == (D("0.50"), 0)
+    for d in days:
+        assert d.net_pnl == d.price_gains + d.interest - d.commission
+    sim.store.close()
+
+    clock.set(2026, 12, 17)
+    again = Simulation(seed=2, store=Store(tmp_path / "x.db"))
+    assert again.snapshot().days[1:] == days

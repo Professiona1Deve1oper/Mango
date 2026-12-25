@@ -44,6 +44,7 @@ TICK_SECONDS = 0.5
 SAVE_MARKET_EVERY = 10  # ticks
 CHART_EVERY = 4  # ticks
 CHART_POINTS = 1800  # an hour
+DAYS_SHOWN = 90
 HISTORY = 200  # closed orders and fills sent to the screen
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -65,6 +66,18 @@ class MarketRow:
 
 
 @dataclass(frozen=True)
+class Day:
+    """One trading day. Amounts are for that day alone."""
+
+    date: date
+    net_pnl: Decimal
+    price_gains: Decimal
+    interest: Decimal
+    commission: Decimal
+    total: Decimal  # since the start, at the end of the day
+
+
+@dataclass(frozen=True)
 class Snapshot:
     market: list[MarketRow]
     orders: list[Order]
@@ -76,6 +89,7 @@ class Snapshot:
     limits: RiskLimits
     usage: Usage
     stress: list[StressResult]
+    days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
     trade_date: date  # instruments change when this does
 
@@ -85,6 +99,7 @@ class KillSwitch(BaseModel):
 
 
 snapshot_json = TypeAdapter(Snapshot)
+account_json = TypeAdapter(Account)
 
 
 def to_csv(kind: type, rows: list, leave_out: tuple[str, ...] = ()) -> str:
@@ -132,6 +147,7 @@ class Simulation:
             lambda: deque(maxlen=CHART_POINTS)
         )
         self._ticks = itertools.count()
+        self._closed_days = self._load_closed_days()
         self._update_quotes()
         self.engine.resume()
         self.algos.stop_interrupted()
@@ -143,6 +159,7 @@ class Simulation:
 
     def tick(self) -> None:
         if dates.trade_date() != self.engine.date:
+            self._closed_days = self._load_closed_days()
             self.listed = build_catalog(dates.trade_date())
             self.engine.roll(self.listed)
             for symbol in self.history.keys() - self.engine.quotes.keys():
@@ -162,7 +179,40 @@ class Simulation:
         for quote in quotes:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
 
+    def _load_closed_days(self) -> list[tuple[date, Account]]:
+        """Accounts at the end of each day before the current one, oldest first."""
+        today = dates.trade_date()
+        return [
+            (day, account_json.validate_json(body))
+            for text, body in self.store.days(DAYS_SHOWN + 1)
+            if (day := date.fromisoformat(text)) < today
+        ]
+
+    def _days(self, today: Account) -> list[Day]:
+        accounts = [*self._closed_days, (self.engine.date, today)]
+        days = []
+        before = None
+        for day, account in accounts:
+            def change(measure, now=account, then=before) -> Decimal:
+                return measure(now) - (measure(then) if then else 0)
+
+            days.append(
+                Day(
+                    date=day,
+                    net_pnl=change(lambda a: a.net_pnl),
+                    price_gains=change(lambda a: a.unrealized + a.realized),
+                    interest=change(lambda a: a.carry),
+                    commission=change(lambda a: a.commission),
+                    total=account.net_pnl,
+                )
+            )
+            before = account
+        # The oldest was only loaded to measure the next one against.
+        return days[::-1][:DAYS_SHOWN]
+
     def save_market(self) -> None:
+        account = self.engine.account(self.engine.position_views())
+        self.store.save_day(self.engine.date.isoformat(), account_json.dump_json(account).decode())
         mids = {s: str(mid) for s, mid in self.engine.opening_mids.items()}
         self.store.put("market", self.market.save())
         self.store.put("opening_mids", json.dumps([self.engine.date.isoformat(), mids]))
@@ -172,6 +222,7 @@ class Simulation:
         orders = list(e.orders.values())
         recent = {o.id for o in orders[-HISTORY:]}
         views = e.position_views()
+        account = e.account(views)
         return Snapshot(
             market=[
                 MarketRow(q, e.opening_mids[s], s in self.listed, e.analytics.get(s))
@@ -180,12 +231,13 @@ class Simulation:
             orders=[o for o in reversed(orders) if o.id in recent or o.status.is_open],
             fills=e.fills[: -HISTORY - 1 : -1],
             positions=views,
-            account=e.account(views),
+            account=account,
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views()[:HISTORY],
             limits=e.limits,
             usage=e.risk_usage(),
             stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
+            days=self._days(account),
             kill_switch=e.kill_switch,
             trade_date=e.date,
         )

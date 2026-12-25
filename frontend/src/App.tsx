@@ -37,7 +37,8 @@ export function App() {
   const instrument = instruments.get(row.quote.symbol)!;
   const { account, kill_switch: stopped } = snapshot;
   const stats: [string, string, string?][] = [
-    ["Net P&L", pnl(account.net_pnl), tone(account.net_pnl)],
+    ["Today", pnl(snapshot.days[0]!.net_pnl), tone(snapshot.days[0]!.net_pnl)],
+    ["Total P&L", pnl(account.net_pnl), tone(account.net_pnl)],
     ["Gross exposure", money(account.gross_exposure)],
     ["Net DV01", money(account.net_dv01)],
     ["Repo borrowed", money(account.repo_borrowed)],

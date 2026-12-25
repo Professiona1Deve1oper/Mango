@@ -187,6 +187,15 @@ export interface StressResult {
   by_asset: Partial<Record<AssetClass, Decimal>>;
 }
 
+export interface Day {
+  date: string;
+  net_pnl: Decimal;
+  price_gains: Decimal;
+  interest: Decimal;
+  commission: Decimal;
+  total: Decimal;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -208,6 +217,7 @@ export interface Snapshot {
   limits: RiskLimits;
   usage: Usage;
   stress: StressResult[];
+  days: Day[];
   kill_switch: boolean;
   trade_date: string;
 }

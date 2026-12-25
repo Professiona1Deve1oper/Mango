@@ -2,6 +2,7 @@ import { type FormEvent, Fragment, useState } from "react";
 import {
   type Algo,
   type AlgoView,
+  type Day,
   type Fill,
   type Instrument,
   type Order,
@@ -25,7 +26,7 @@ const STATUS: Record<Order["status"], string> = {
 };
 const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -53,6 +54,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
     ["events", "Expiries and coupons"],
     ["risk", "Risk limits"],
     ["stress", "Stress tests"],
+    ["days", "Daily P&L"],
   ];
   return (
     <section className="panel blotter">
@@ -88,6 +90,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
         {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
         {tab === "risk" && <Risk limits={snapshot.limits} usage={snapshot.usage} />}
         {tab === "stress" && <Stress results={snapshot.stress} />}
+        {tab === "days" && <Days rows={snapshot.days} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>
@@ -493,6 +496,42 @@ function Events({ rows, instruments }: { rows: Settlement[]; instruments: Map<st
             <td className="text">{s.text}</td>
           </tr>
         ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Days({ rows }: { rows: Day[] }) {
+  const largest = Math.max(...rows.map((d) => Math.abs(Number(d.net_pnl))), 0.01);
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Day</th><th>Result</th><th className="text" aria-hidden />
+          <th>Price gains</th><th>Interest</th><th>Fees</th><th>Total so far</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((d, n) => {
+          const result = Number(d.net_pnl);
+          const share = (Math.abs(result) / largest) * 50;
+          return (
+            <tr key={d.date}>
+              <td className="text"><strong>{day(d.date)}</strong> {n === 0 && <span className="muted">so far</span>}</td>
+              <td className={tone(result)}><strong>{pnl(d.net_pnl)}</strong></td>
+              <td aria-hidden>
+                <div className="bar">
+                  <i className={result < 0 ? "down" : "up"}
+                    style={{ width: `${share}%`, left: result < 0 ? `${50 - share}%` : "50%" }} />
+                </div>
+              </td>
+              <td>{pnl(d.price_gains)}</td>
+              <td>{pnl(d.interest)}</td>
+              <td>{money(d.commission, 2)}</td>
+              <td className={tone(d.total)}>{pnl(d.total)}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
