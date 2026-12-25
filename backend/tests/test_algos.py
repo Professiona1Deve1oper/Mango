@@ -63,6 +63,16 @@ def test_twap_waits_at_its_limit_then_catches_up_or_expires(desk, algos):
     assert (algo.status, algo.reason) == ("EXPIRED", "Time is up with 20 unfilled")
 
 
+def test_cost_is_measured_from_when_the_algorithm_started(desk, algos):
+    algo = algos.start(twap(quantity=100, slices=2))
+    desk.quote("AAPL", 101, 102)
+    algos.tick(algo.created_at + timedelta(minutes=5))
+    # 50 at 100 and 50 at 102, against a starting mid of 99.50.
+    assert algos.views()[0].cost_usd == 50 * D("0.5") + 50 * D("2.5")
+    # The second order alone arrived at 101.50.
+    assert [o.cost_usd for o in desk.engine.orders.values()] == [25, 25]
+
+
 def test_iceberg_shows_one_piece_at_a_time(desk, algos):
     algo = algos.start(iceberg(limit=95))
     sizes = []

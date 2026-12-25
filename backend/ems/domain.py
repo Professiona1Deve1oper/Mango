@@ -186,6 +186,10 @@ class Order:
     filled_quantity: Decimal = ZERO
     average_price: Decimal | None = None
     triggered: bool = False  # stop orders
+    # The mid price when the order was entered, and what trading away from it has
+    # cost in USD. A negative cost means the fills were better than arrival.
+    arrival_price: Decimal | None = None
+    cost_usd: Decimal = ZERO
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
     events: list[OrderEvent] = field(default_factory=list)

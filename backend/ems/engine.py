@@ -223,6 +223,8 @@ class Engine:
         before = self._worst_case_positions()
         self._requests[request.client_order_id] = (request, order)
         self.orders[order.id] = order
+        if quote := self.quotes.get(order.symbol):
+            order.arrival_price = quote.mid
         self._record(order, OrderStatus.PENDING_NEW, "Received")
 
         if reason := self._check(order, before, self._worst_case_positions()):
@@ -594,6 +596,9 @@ class Engine:
             already * order.filled_quantity + fill.price * fill.quantity
         ) / total
         order.filled_quantity = total
+        order.cost_usd += self.cost_usd(
+            order.symbol, order.side, fill.quantity, fill.price, order.arrival_price
+        )
 
         # A fill is real even if it crossed with a cancel, so it always counts
         # towards the position. It never reopens an order that has closed.
@@ -606,6 +611,16 @@ class Engine:
         if total > order.quantity:
             log.error("%s is overfilled: %s of %s", order.id, total, order.quantity)
         self._record(order, status, f"Filled {fill.quantity:f} at {fill.price:f}")
+
+    def cost_usd(
+        self, symbol: str, side: Side, quantity: Decimal, price: Decimal, arrival: Decimal | None
+    ) -> Decimal:
+        """What trading at `price` cost compared with the mid price on arrival."""
+        i = self.instruments[symbol]
+        fx = an.usd_rate(i.currency, self.quotes)
+        if arrival is None or fx is None:
+            return ZERO
+        return round((price - arrival) * side.sign * quantity * i.multiplier * fx, 2)
 
     def _make_fill(self, order: Order, report: ExecutionReport) -> Fill:
         i = self.instruments[order.symbol]

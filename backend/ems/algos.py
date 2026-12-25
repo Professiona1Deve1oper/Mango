@@ -68,6 +68,7 @@ class Algo:
     status: AlgoStatus = AlgoStatus.RUNNING
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
+    arrival_price: Decimal | None = None
 
     @property
     def ends_at(self) -> datetime | None:
@@ -82,6 +83,7 @@ class AlgoView:
     filled_quantity: Decimal
     average_price: Decimal | None
     child_orders: int
+    cost_usd: Decimal  # against the mid price when the algorithm started
 
 
 class AlgoRefused(Exception):
@@ -123,7 +125,11 @@ class AlgoManager:
             raise AlgoRefused(f"Shown quantity must be a multiple of {instrument.lot:f}")
         if reason := self._engine.why_not(self._child_request(request, request.quantity)):
             raise AlgoRefused(reason)
-        algo = Algo(f"A{next(self._ids):04d}", request)
+        algo = Algo(
+            f"A{next(self._ids):04d}",
+            request,
+            arrival_price=self._engine.quotes[request.symbol].mid,
+        )
         self._algos[algo.id] = self._by_client_id[request.client_order_id] = algo
         self._save(algo)
         self._work(algo, algo.created_at)
@@ -157,10 +163,15 @@ class AlgoManager:
             cost = sum(
                 (o.filled_quantity * o.average_price for o in children if o.average_price), ZERO
             )
+            average = cost / filled if filled else None
+            r = algo.request
+            slippage = (
+                self._engine.cost_usd(r.symbol, r.side, filled, average, algo.arrival_price)
+                if filled
+                else ZERO
+            )
             views.append(
-                AlgoView(
-                    algo, algo.ends_at, filled, cost / filled if filled else None, len(children)
-                )
+                AlgoView(algo, algo.ends_at, filled, average, len(children), slippage)
             )
         return views
 

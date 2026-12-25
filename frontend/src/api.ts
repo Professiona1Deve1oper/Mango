@@ -69,6 +69,8 @@ export interface Order {
   filled_quantity: Decimal;
   average_price: Decimal | null;
   triggered: boolean;
+  arrival_price: Decimal | null;
+  cost_usd: Decimal;
   reason: string | null;
   created_at: string;
   events: { ts: string; status: string; text: string }[];
@@ -142,6 +144,7 @@ export interface AlgoView {
   filled_quantity: Decimal;
   average_price: Decimal | null;
   child_orders: number;
+  cost_usd: Decimal;
 }
 
 export interface AssetLimits {

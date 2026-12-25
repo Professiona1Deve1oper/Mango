@@ -106,6 +106,12 @@ def test_fx_profit_is_converted_to_usd(desk):
     assert p.exposure == pytest.approx(1_000_000)
 
 
+def test_execution_cost_in_usd(desk):
+    desk.quote("USD/JPY", 149, 151)
+    order = desk.send("SELL", 1000, "USD/JPY")
+    assert order.cost_usd == round(D(1000) / 150, 2)
+
+
 @pytest.mark.parametrize(
     ("args", "reason"),
     [

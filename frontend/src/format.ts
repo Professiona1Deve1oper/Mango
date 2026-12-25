@@ -32,6 +32,10 @@ export function pnl(value: string | number): string {
   return Number(value) > 0 && /[1-9]/.test(text) ? `+${text}` : text;
 }
 
+/** Execution cost: a negative cost is a saving. */
+export const cost = (value: string | number) =>
+  Number(value) < 0 ? `${money(-Number(value), 2)} better` : money(value, 2);
+
 export const tone = (value: string | number) =>
   Math.abs(Number(value)) < 0.005 ? "" : Number(value) > 0 ? "gain" : "loss";
 

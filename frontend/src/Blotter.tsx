@@ -11,7 +11,7 @@ import {
 } from "./api";
 import { Risk } from "./Risk";
 import { Stress } from "./Stress";
-import { day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
+import { cost, day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
   PENDING_NEW: "Sending",
@@ -140,7 +140,7 @@ function Orders({ rows, instruments, onCancel }: {
         <tr>
           <th className="text">Order</th><th className="text">Time</th><th className="text">Side</th>
           <th className="text">Instrument</th><th>Quantity</th><th className="text">Type</th>
-          <th>Filled</th><th>Average</th><th className="text">Status</th><th />
+          <th>Filled</th><th>Average</th><th title="Against the mid price when the order was entered">Cost</th><th className="text">Status</th><th />
         </tr>
       </thead>
       <tbody>
@@ -170,6 +170,7 @@ function Orders({ rows, instruments, onCancel }: {
                 </td>
                 <td>{quantity(o.filled_quantity)}</td>
                 <td>{o.average_price && at(o.average_price)}</td>
+                <td>{o.average_price && cost(o.cost_usd)}</td>
                 <td className="text">
                   <span className={o.status === "REJECTED" ? "loss" : ""}>{STATUS[o.status]}</span>
                   {o.reason && <small>{o.reason}</small>}
@@ -190,14 +191,14 @@ function Orders({ rows, instruments, onCancel }: {
               </tr>
               {amending === o.id && i && CANCELLABLE.includes(o.status) && (
                 <tr>
-                  <td colSpan={10}>
+                  <td colSpan={11}>
                     <AmendForm order={o} instrument={i} onDone={() => setAmending(undefined)} />
                   </td>
                 </tr>
               )}
               {open === o.id && (
                 <tr className="history">
-                  <td colSpan={10}>
+                  <td colSpan={11}>
                     <ol>
                       {o.events.map((e, n) => (
                         <li key={n}><time>{time(e.ts)}</time>{e.text}</li>
@@ -236,11 +237,11 @@ function Algos({ rows, instruments, onCancel }: {
         <tr>
           <th className="text">Algorithm</th><th className="text">Started</th><th className="text">Side</th>
           <th className="text">Instrument</th><th className="text">Plan</th><th>Quantity</th>
-          <th className="text">Filled</th><th>Average</th><th>Orders</th><th className="text">Status</th><th />
+          <th className="text">Filled</th><th>Average</th><th title="Against the mid price when the algorithm started">Cost</th><th>Orders</th><th className="text">Status</th><th />
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ algo, ends_at, filled_quantity, average_price, child_orders }) => {
+        {rows.map(({ algo, ends_at, filled_quantity, average_price, child_orders, cost_usd }) => {
           const r = algo.request;
           const i = instruments.get(r.symbol);
           if (!i) return null;
@@ -262,6 +263,7 @@ function Algos({ rows, instruments, onCancel }: {
                 <progress value={done} aria-label="Filled" /> {number(done * 100)}%
               </td>
               <td>{average_price && price(average_price, i)}</td>
+              <td>{average_price && cost(cost_usd)}</td>
               <td>{child_orders}</td>
               <td className="text">
                 <span className={algo.status === "STOPPED" ? "loss" : ""}>{ALGO_STATUS[algo.status]}</span>
