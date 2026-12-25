@@ -60,8 +60,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   and an iceberg shows only part of its size at a time. A restart stops them, rather
   than have them rush to catch up.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
-  how far a limit is through the market, and stale prices. Limits are set in
-  `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
+  how far a limit is through the market, and stale prices. Limits are changed
+  on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
 - `instruments.py` lists what can be traded. Expiries and maturities are worked out
   from today's date.
 - At the start of each trading day the engine pays coupons, ends repos, and expires or

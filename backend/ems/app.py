@@ -28,6 +28,7 @@ from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequ
 from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
 from .market_data import SimulatedMarket
+from .risk import RiskLimits, Usage
 from .store import Store
 from .venues.simulated import SimulatedVenue
 
@@ -64,6 +65,8 @@ class Snapshot:
     account: Account
     settlements: list[Settlement]
     algos: list[AlgoView]
+    limits: RiskLimits
+    usage: Usage
     kill_switch: bool
     trade_date: date  # instruments change when this does
 
@@ -138,6 +141,8 @@ class Simulation:
             account=e.account(views),
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views()[:HISTORY],
+            limits=e.limits,
+            usage=e.risk_usage(),
             kill_switch=e.kill_switch,
             trade_date=e.date,
         )
@@ -236,6 +241,11 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
             raise HTTPException(404, "Unknown algorithm") from None
         await publish()
         return algo
+
+    @app.put("/api/risk-limits", status_code=204)
+    async def risk_limits(limits: RiskLimits) -> None:
+        engine.set_limits(limits)
+        await publish()
 
     @app.post("/api/kill-switch", status_code=204)
     async def kill_switch(body: KillSwitch) -> None:

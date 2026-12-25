@@ -9,6 +9,7 @@ import {
   type Settlement,
   type Snapshot,
 } from "./api";
+import { Risk } from "./Risk";
 import { day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
@@ -21,7 +22,7 @@ const STATUS: Record<Order["status"], string> = {
   REJECTED: "Rejected",
 };
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -47,6 +48,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
     ["algos", running ? `Algorithms (${running} running)` : "Algorithms"],
     ["fills", "Fills"],
     ["events", "Expiries and coupons"],
+    ["risk", "Risk limits"],
   ];
   return (
     <section className="panel blotter">
@@ -75,6 +77,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
             onCancel={(id) => run(`/api/algos/${id}/cancel`)} />
         )}
         {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
+        {tab === "risk" && <Risk limits={snapshot.limits} usage={snapshot.usage} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>

@@ -3,7 +3,7 @@ import type { AssetClass, Instrument, MarketRow, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
 import { type CurvePoint, YieldCurve } from "./YieldCurve";
 
-const TABS: { id: AssetClass; label: string }[] = [
+export const TABS: { id: AssetClass; label: string }[] = [
   { id: "EQUITY", label: "Stocks" },
   { id: "OPTION", label: "Options" },
   { id: "FUTURE", label: "Futures" },

@@ -1,19 +1,25 @@
 """Pre-trade risk checks. Every order passes through `check` before routing."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Annotated
+
+from pydantic import AfterValidator, Field, TypeAdapter
 
 from .analytics import Analytics
 from .domain import AssetClass, Instrument, Order, OrderType, Quote, Side, now
 
 
+Limit = Annotated[Decimal, Field(ge=0, max_digits=20)]
+
+
 @dataclass(frozen=True)
 class AssetLimits:
-    max_order_usd: Decimal
-    max_position_usd: Decimal
+    max_order_usd: Limit
+    max_position_usd: Limit
     # How far through the market a limit price may be, in percent.
-    collar_pct: Decimal
+    collar_pct: Limit
 
 
 def _limits(order_millions: str, position_millions: str, collar: str) -> AssetLimits:
@@ -23,9 +29,15 @@ def _limits(order_millions: str, position_millions: str, collar: str) -> AssetLi
     )
 
 
+def _complete(by_asset: dict[AssetClass, AssetLimits]) -> dict[AssetClass, AssetLimits]:
+    if missing := set(AssetClass) - by_asset.keys():
+        raise ValueError(f"No limits given for {', '.join(sorted(missing))}")
+    return by_asset
+
+
 @dataclass(frozen=True)
 class RiskLimits:
-    by_asset: Mapping[AssetClass, AssetLimits] = field(
+    by_asset: Annotated[dict[AssetClass, AssetLimits], AfterValidator(_complete)] = field(
         default_factory=lambda: {
             AssetClass.EQUITY: _limits("1", "3", "5"),
             AssetClass.OPTION: _limits("2", "5", "50"),
@@ -37,14 +49,50 @@ class RiskLimits:
         }
     )
     # Across everything except repo, which is secured funding, not market exposure.
-    max_gross_usd: Decimal = Decimal(100_000_000)
+    max_gross_usd: Limit = Decimal(100_000_000)
     # Sum of absolute DV01s, repo included.
-    max_gross_dv01: Decimal = Decimal(75_000)
-    max_quote_age_seconds: float = 10
+    max_gross_dv01: Limit = Decimal(75_000)
+    max_quote_age_seconds: Annotated[float, Field(gt=0, le=3600)] = 10
+
+
+limits_json = TypeAdapter(RiskLimits)
 
 
 # The largest position each instrument could reach if its open orders filled.
 WorstCase = Mapping[str, Decimal]
+
+
+@dataclass(frozen=True)
+class AssetUsage:
+    """The largest position in an asset class, counting open orders."""
+
+    symbol: str
+    usd: Decimal
+
+
+@dataclass(frozen=True)
+class Usage:
+    gross_usd: Decimal
+    gross_dv01: Decimal
+    by_asset: dict[AssetClass, AssetUsage]
+
+
+def usage(
+    positions: WorstCase,
+    analytics: Mapping[str, Analytics],
+    instruments: Mapping[str, Instrument],
+) -> Usage:
+    gross = dv01 = Decimal(0)
+    largest: dict[AssetClass, AssetUsage] = {}
+    for symbol, quantity in positions.items():
+        asset = instruments[symbol].asset_class
+        usd = quantity * analytics[symbol].exposure
+        dv01 += quantity * abs(analytics[symbol].dv01)
+        if asset is not AssetClass.REPO:
+            gross += usd
+        if asset not in largest or usd > largest[asset].usd:
+            largest[asset] = AssetUsage(symbol, usd)
+    return Usage(gross, dv01, largest)
 
 
 def _usd(value: Decimal) -> str:
@@ -92,21 +140,12 @@ def check(
             f"over the {_usd(asset.max_position_usd)} limit"
         )
 
-    def total(positions: WorstCase, measure: Callable[[str], Decimal]) -> Decimal:
-        return sum((qty * measure(s) for s, qty in positions.items()), Decimal(0))
-
-    def gross(s: str) -> Decimal:
-        is_repo = instruments[s].asset_class is AssetClass.REPO
-        return Decimal(0) if is_repo else analytics[s].exposure
-
-    def dv01(s: str) -> Decimal:
-        return abs(analytics[s].dv01)
-
-    for name, measure, limit in (
-        ("Gross exposure", gross, limits.max_gross_usd),
-        ("Gross DV01", dv01, limits.max_gross_dv01),
+    was = usage(before, analytics, instruments)
+    would_be = usage(after, analytics, instruments)
+    for name, previous, reached, limit in (
+        ("Gross exposure", was.gross_usd, would_be.gross_usd, limits.max_gross_usd),
+        ("Gross DV01", was.gross_dv01, would_be.gross_dv01, limits.max_gross_dv01),
     ):
-        reached = total(after, measure)
-        if reached > limit and reached > total(before, measure):
+        if reached > limit and reached > previous:
             return f"{name} could reach {_usd(reached)}, over the {_usd(limit)} limit"
     return None

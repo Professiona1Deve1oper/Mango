@@ -144,6 +144,25 @@ export interface AlgoView {
   child_orders: number;
 }
 
+export interface AssetLimits {
+  max_order_usd: Decimal;
+  max_position_usd: Decimal;
+  collar_pct: Decimal;
+}
+
+export interface RiskLimits {
+  by_asset: Record<AssetClass, AssetLimits>;
+  max_gross_usd: Decimal;
+  max_gross_dv01: Decimal;
+  max_quote_age_seconds: number;
+}
+
+export interface Usage {
+  gross_usd: Decimal;
+  gross_dv01: Decimal;
+  by_asset: Partial<Record<AssetClass, { symbol: string; usd: Decimal }>>;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -162,6 +181,8 @@ export interface Snapshot {
   };
   settlements: Settlement[];
   algos: AlgoView[];
+  limits: RiskLimits;
+  usage: Usage;
   kill_switch: boolean;
   trade_date: string;
 }
@@ -192,11 +213,14 @@ function errorText(body: unknown, status: number): string {
   return `The server answered with error ${status}`;
 }
 
-export async function post<T>(path: string, body: unknown = {}): Promise<T> {
+export const post = <T,>(path: string, body: unknown = {}) => send<T>("POST", path, body);
+export const put = <T,>(path: string, body: unknown) => send<T>("PUT", path, body);
+
+async function send<T>(method: string, path: string, body: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });

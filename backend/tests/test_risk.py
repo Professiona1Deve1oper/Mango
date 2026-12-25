@@ -2,7 +2,13 @@ from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal as D
 
+import pytest
+from pydantic import ValidationError
+
 from ems.domain import AssetClass
+from ems.risk import limits_json
+from ems.store import Store
+from tests.conftest import Desk
 
 
 def limit(desk, asset, **changes):
@@ -76,3 +82,25 @@ def test_kill_switch_cancels_and_blocks(desk):
     assert desk.send("BUY", 1, "AAPL").reason == "Kill switch is on"
     desk.engine.set_kill_switch(False)
     assert desk.send("BUY", 1, "AAPL").status == "FILLED"
+
+
+def test_changed_limits_are_kept_and_must_be_complete(tmp_path):
+    desk = Desk(Store(tmp_path / "x.db"))
+    limits = replace(desk.engine.limits, max_gross_usd=D(500))
+    desk.engine.set_limits(limits)
+    desk.engine.store.close()
+    assert Desk(Store(tmp_path / "x.db")).engine.limits == limits
+    with pytest.raises(ValidationError, match="No limits given for"):
+        limits_json.validate_python({"by_asset": {}})
+    with pytest.raises(ValidationError):
+        limits_json.validate_python({"max_gross_usd": -1})
+
+
+def test_usage_counts_open_orders(desk):
+    desk.quote("AAPL", 100, 100)
+    desk.quote("SPY", 600, 600)
+    desk.send("SELL", 10, "SPY")
+    desk.send("BUY", 100, "AAPL", "LIMIT", limit_price=90)
+    usage = desk.engine.risk_usage()
+    assert usage.gross_usd == 16_000
+    assert usage.by_asset[AssetClass.EQUITY].symbol == "AAPL"

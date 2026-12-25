@@ -94,11 +94,14 @@ class Engine:
         store: Store | None = None,
     ):
         self.store = store or Store()
+        saved_limits = self.store.get("risk_limits")
+        self.limits = limits or (
+            risk.limits_json.validate_json(saved_limits) if saved_limits else risk.RiskLimits()
+        )
         # Today's catalogue, plus anything ever traded.
         self.instruments = dict(instruments)
         for instrument in self.store.instruments():
             self.instruments.setdefault(instrument.symbol, instrument)
-        self.limits = limits or risk.RiskLimits()
         self.quotes: dict[str, Quote] = {}
         self.analytics: dict[str, an.Analytics] = {}
         self.opening_mids: dict[str, Decimal] = {}
@@ -357,6 +360,14 @@ class Engine:
         self.store.put("kill_switch", "on" if engaged else "off")
         if engaged:
             self.cancel_all()
+
+    def set_limits(self, limits: risk.RiskLimits) -> None:
+        """Applies to new orders. Orders already working are left alone."""
+        self.store.put("risk_limits", risk.limits_json.dump_json(limits).decode())
+        self.limits = limits
+
+    def risk_usage(self) -> risk.Usage:
+        return risk.usage(self._worst_case_positions(), self.analytics, self.instruments)
 
     def open_orders(self) -> list[Order]:
         return [o for o in self.orders.values() if o.status.is_open]
