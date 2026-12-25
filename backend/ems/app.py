@@ -3,8 +3,10 @@
 import asyncio
 import contextlib
 import itertools
+import json
 import logging
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,9 +14,9 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
+from . import dates
 from .analytics import Analytics
-from .dates import trade_date
-from .domain import AssetClass, Fill, Instrument, Order, OrderRequest, Quote
+from .domain import AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
 from .engine import Account, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
 from .market_data import SimulatedMarket
@@ -52,7 +54,9 @@ class Snapshot:
     fills: list[Fill]
     positions: list[PositionView]
     account: Account
+    settlements: list[Settlement]
     kill_switch: bool
+    trade_date: date  # instruments change when this does
 
 
 class KillSwitch(BaseModel):
@@ -67,7 +71,7 @@ class Simulation:
 
     def __init__(self, seed: int | None = None, store: Store | None = None):
         self.store = store or Store()
-        self.listed = build_catalog(trade_date())
+        self.listed = build_catalog(dates.trade_date())
         self.venues = {
             asset: SimulatedVenue(
                 f"SIM-{asset}", lambda qty, rate=COMMISSIONS.get(asset, Decimal(0)): qty * rate
@@ -78,14 +82,23 @@ class Simulation:
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
             self.market.restore(saved)
-        self.tick()
+        self._update_quotes()
         self.engine.resume()
+        self.engine.roll(self.listed)
+        if saved := self.store.get("opening_mids"):
+            day, mids = json.loads(saved)
+            if day == self.engine.date.isoformat():
+                self.engine.opening_mids |= {s: Decimal(mid) for s, mid in mids.items()}
 
     def tick(self) -> None:
+        if dates.trade_date() != self.engine.date:
+            self.listed = build_catalog(dates.trade_date())
+            self.engine.roll(self.listed)
+        self._update_quotes()
+
+    def _update_quotes(self) -> None:
         instruments = self.engine.instruments
-        quoted = self.listed.keys() | self.engine.held()
-        # An option on a stock that is no longer listed still needs its price.
-        quoted |= {u for s in quoted if (u := instruments[s].underlying)}
+        quoted = self.engine.needs_quotes(self.listed.keys())
         # Catalogue order, so the screen does not shuffle.
         quotes = self.market.tick(i for s, i in instruments.items() if s in quoted)
         self.engine.on_quotes(quotes)
@@ -93,7 +106,9 @@ class Simulation:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
 
     def save_market(self) -> None:
+        mids = {s: str(mid) for s, mid in self.engine.opening_mids.items()}
         self.store.put("market", self.market.save())
+        self.store.put("opening_mids", json.dumps([self.engine.date.isoformat(), mids]))
 
     def snapshot(self) -> Snapshot:
         e = self.engine
@@ -109,7 +124,9 @@ class Simulation:
             fills=e.fills[: -HISTORY - 1 : -1],
             positions=views,
             account=e.account(views),
+            settlements=e.settlements[: -HISTORY - 1 : -1],
             kill_switch=e.kill_switch,
+            trade_date=e.date,
         )
 
 

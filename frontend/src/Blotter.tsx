@@ -1,5 +1,13 @@
 import { Fragment, useState } from "react";
-import { type Fill, type Instrument, type Order, type Position, post, type Snapshot } from "./api";
+import {
+  type Fill,
+  type Instrument,
+  type Order,
+  type Position,
+  post,
+  type Settlement,
+  type Snapshot,
+} from "./api";
 import { day, money, number, pnl, price, quantity, sideLabel, time, tone } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
@@ -12,7 +20,7 @@ const STATUS: Record<Order["status"], string> = {
   REJECTED: "Rejected",
 };
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "fills";
+type Tab = "positions" | "orders" | "fills" | "events";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -24,12 +32,18 @@ interface Props {
 export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
   const [tab, setTab] = useState<Tab>("positions");
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
+  // Closed positions stay for as long as they could be traded again.
+  const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
+  const positions = snapshot.positions.filter(
+    (p) => instruments.has(p.symbol) && (Number(p.quantity) !== 0 || listed.has(p.symbol)),
+  );
   const run = (path: string) => post(path).catch((e: Error) => onError(e.message));
 
   const tabs: [Tab, string][] = [
     ["positions", "Positions"],
     ["orders", working ? `Orders (${working} working)` : "Orders"],
     ["fills", "Fills"],
+    ["events", "Expiries and coupons"],
   ];
   return (
     <section className="panel blotter">
@@ -47,13 +61,14 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
       </nav>
       <div className="scroll">
         {tab === "positions" && (
-          <Positions rows={snapshot.positions} instruments={instruments} onClose={onClose} />
+          <Positions rows={positions} instruments={instruments} onClose={onClose} />
         )}
         {tab === "orders" && (
           <Orders rows={snapshot.orders} instruments={instruments}
             onCancel={(id) => run(`/api/orders/${id}/cancel`)} />
         )}
         {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
+        {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>
   );
@@ -70,7 +85,7 @@ function Positions({ rows, instruments, onClose }: {
       <thead>
         <tr>
           <th className="text">Instrument</th><th>Quantity</th><th>Average</th><th>Mark</th>
-          <th>Unrealized</th><th>Realized</th><th>Fees</th><th>Exposure</th><th>DV01</th><th />
+          <th>Unrealized</th><th>Realized</th><th>Interest</th><th>Fees</th><th>Exposure</th><th>DV01</th><th />
         </tr>
       </thead>
       <tbody>
@@ -82,9 +97,10 @@ function Positions({ rows, instruments, onClose }: {
               <td className="text"><strong>{p.symbol}</strong></td>
               <td>{quantity(p.quantity)}</td>
               <td>{flat ? "" : price(p.average_price, i)}</td>
-              <td>{price(p.mark, i)}</td>
+              <td>{p.mark && price(p.mark, i)}</td>
               <td className={tone(p.unrealized)}>{pnl(p.unrealized)}</td>
               <td className={tone(p.realized)}>{pnl(p.realized)}</td>
+              <td className={tone(p.carry)}>{pnl(p.carry)}</td>
               <td>{money(p.commission, 2)}</td>
               <td>{money(p.exposure)}</td>
               <td>{Number(p.dv01) ? money(p.dv01, 2) : ""}</td>
@@ -181,11 +197,12 @@ function Fills({ rows, instruments }: { rows: Fill[]; instruments: Map<string, I
       </thead>
       <tbody>
         {rows.map((f) => {
-          const i = instruments.get(f.symbol)!;
+          const i = instruments.get(f.symbol);
+          if (!i) return null;
           return (
             <tr key={f.execution_id}>
               <td className="text">{time(f.ts)}</td>
-              <td className="text">{f.order_id}</td>
+              <td className="text">{f.order_id || "Exercise"}</td>
               <td className="text"><SideTag side={f.side} instrument={i} /></td>
               <td className="text"><strong>{f.symbol}</strong></td>
               <td>{quantity(f.quantity)}</td>
@@ -199,6 +216,43 @@ function Fills({ rows, instruments }: { rows: Fill[]; instruments: Map<string, I
             </tr>
           );
         })}
+      </tbody>
+    </table>
+  );
+}
+
+const EVENT: Record<Settlement["kind"], string> = {
+  COUPON: "Coupon",
+  MATURITY: "Bond matured",
+  REPO_END: "Repo ended",
+  EXPIRY: "Expired",
+  EXERCISE: "Exercised",
+  ASSIGNMENT: "Assigned",
+};
+
+function Events({ rows, instruments }: { rows: Settlement[]; instruments: Map<string, Instrument> }) {
+  if (!rows.length) {
+    return <p className="empty">Expiries, coupons and repo repayments will be listed here on the day they happen.</p>;
+  }
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Date</th><th className="text">Event</th><th className="text">Instrument</th>
+          <th>Position</th><th>Interest</th><th className="text">Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((s) => (
+          <tr key={`${s.symbol} ${s.kind} ${s.ts}`}>
+            <td className="text">{day(s.trade_date)}</td>
+            <td className="text">{EVENT[s.kind]}</td>
+            <td className="text"><strong>{s.symbol}</strong></td>
+            <td>{quantity(s.quantity)} <span className="muted">{instruments.get(s.symbol)?.quantity_unit}</span></td>
+            <td className={tone(s.interest)}>{Number(s.interest) ? pnl(s.interest) : ""}</td>
+            <td className="text">{s.text}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );

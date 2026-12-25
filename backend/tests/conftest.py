@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from ems.dates import trade_date
+from ems import dates
 from ems.domain import AssetClass, OrderRequest, Quote
 from ems.engine import Engine
 from ems.instruments import build_catalog
@@ -18,7 +18,7 @@ class Desk:
             a: SimulatedVenue(f"SIM-{a}", lambda q: Decimal(0))
             for a in AssetClass
         }
-        self.engine = Engine(build_catalog(trade_date()), self.venues, store=store)
+        self.engine = Engine(build_catalog(dates.trade_date()), self.venues, store=store)
         self.instruments = self.engine.instruments
         self._ids = itertools.count(1)
 

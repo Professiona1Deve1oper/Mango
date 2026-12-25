@@ -39,6 +39,16 @@ def _coupon_schedule(maturity: date, settle: date) -> tuple[int, float]:
     return count, (following - settle).days / (following - previous).days
 
 
+def coupon_dates(maturity: date, after: date, until: date) -> list[date]:
+    """Coupon dates later than `after`, up to and including `until`."""
+    found, count = [], 0
+    while (d := add_months(maturity, -6 * count)) > after:
+        if d <= until:
+            found.append(d)
+        count += 1
+    return found[::-1]
+
+
 def accrued_interest(coupon_pct: float, maturity: date, settle: date) -> float:
     _, fraction = _coupon_schedule(maturity, settle)
     return coupon_pct / 2 * (1 - fraction)

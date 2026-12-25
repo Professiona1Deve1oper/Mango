@@ -5,17 +5,19 @@ never disagree with the fills behind them.
 """
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from .domain import Fill, Instrument, Order, OrderRequest
+from .domain import Fill, Instrument, Order, OrderRequest, Settlement
+
+Entry = Fill | Settlement
 
 _order = TypeAdapter(Order)
 _instrument = TypeAdapter(Instrument)
-_ledger_types = {"fill": TypeAdapter(Fill)}
-_ledger_kinds = {Fill: "fill"}
+_ledger_types = {"fill": TypeAdapter(Fill), "settlement": TypeAdapter(Settlement)}
+_ledger_kinds = {Fill: "fill", Settlement: "settlement"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruments (symbol TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -49,8 +51,9 @@ class Store:
     def write(
         self,
         orders: Iterable[tuple[Order, OrderRequest]] = (),
-        ledger: Iterable[Fill] = (),
+        ledger: Iterable[Entry] = (),
         instruments: Iterable[Instrument] = (),
+        settings: Mapping[str, str] | None = None,
     ) -> None:
         """Save everything, or nothing if any part fails."""
         self._db.execute("BEGIN IMMEDIATE")
@@ -71,6 +74,8 @@ class Store:
                     for e in ledger
                 ],
             )
+            for name, body in (settings or {}).items():
+                self.put(name, body)
         except BaseException:
             self._db.execute("ROLLBACK")
             raise
@@ -87,7 +92,7 @@ class Store:
             for body, request in rows
         ]
 
-    def ledger(self) -> list[Fill]:
+    def ledger(self) -> list[Entry]:
         rows = self._db.execute("SELECT kind, body FROM ledger ORDER BY seq")
         return [_ledger_types[kind].validate_json(body) for kind, body in rows]
 

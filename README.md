@@ -61,6 +61,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
 - `instruments.py` lists what can be traded. Expiries and maturities are worked out
   from today's date.
+- At the start of each trading day the engine pays coupons, ends repos, and expires or
+  exercises contracts, then lists the new day's contracts.
 - `store.py` saves to SQLite. Positions are rebuilt from the fills at startup, so the
   two always agree.
 - `venues/__init__.py` defines what a real broker or exchange connection must implement.
@@ -69,6 +71,8 @@ Conventions worth knowing:
 
 - Repo is quoted as a rate. Buying borrows cash and pays the rate; selling lends cash
   and receives it.
+- Bond prices exclude accrued interest. Bond and repo interest is shown on its own, and
+  counts towards P&L day by day.
 - DV01 is the USD gain when yields fall by 0.01%.
 - Option positions count towards risk limits at the full value of the underlying
   shares, not the premium.
@@ -77,7 +81,6 @@ Conventions worth knowing:
 
 - There is no login, so the server only listens on your own machine.
 - US holidays are skipped, but trading hours and early closes are not modelled.
-- Expiry, exercise, coupons, repo maturity and margin are not processed. Restart the
-  server each day to roll the dates.
+- Margin is not modelled, and every future settles in cash at its last price.
 - Orders can be cancelled but not amended.
 - Options use Black-Scholes with European exercise and no dividends.

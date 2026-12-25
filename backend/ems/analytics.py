@@ -41,6 +41,16 @@ def settle_date(i: Instrument) -> date:
             return dates.add_settlement_days(today, 1)
 
 
+def accrued_per_100(i: Instrument) -> Decimal:
+    """Accrued interest on a bond trading today, per 100 face."""
+    return Decimal(pricing.accrued_interest(float(i.coupon), i.maturity, settle_date(i)))
+
+
+def repo_year_fraction_left(i: Instrument) -> Decimal:
+    today = dates.next_settlement_day(dates.trade_date())
+    return Decimal(max((i.end_date - max(today, i.start_date)).days, 0)) / 360
+
+
 def usd_rate(currency: str, quotes: Mapping[str, Quote]) -> Decimal | None:
     """USD per one unit of `currency`, or None without a quote."""
     if currency == "USD":
@@ -91,6 +101,8 @@ def analyse(i: Instrument, quotes: Mapping[str, Quote]) -> Analytics | None:
                 vega=value.vega,
                 theta=value.theta,
             )
+        case AssetClass.BOND if settle_date(i) >= i.maturity:
+            return Analytics(exposure=quote.mid * i.multiplier * fx)  # about to be repaid
         case AssetClass.BOND:
             yield_pct = yield_at(i, quote.mid)
             dv01 = pricing.bond_dv01(float(i.coupon), i.maturity, settle_date(i), yield_pct)
@@ -100,6 +112,7 @@ def analyse(i: Instrument, quotes: Mapping[str, Quote]) -> Analytics | None:
                 yield_pct=yield_pct,
             )
         case AssetClass.REPO:
-            return Analytics(exposure=fx, dv01=i.fixed_dv01)
+            # Borrowing at a fixed rate gains when rates rise.
+            return Analytics(exposure=fx, dv01=-repo_year_fraction_left(i) / 10_000)
         case _:
             return Analytics(exposure=quote.mid * i.multiplier * fx, dv01=i.fixed_dv01 or ZERO)

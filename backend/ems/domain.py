@@ -89,7 +89,7 @@ class Instrument:
     collateral: str | None = None
     haircut_pct: Decimal | None = None
     # USD gain per unit when yields fall by 1bp, where it is a contract constant.
-    # Bond DV01 is computed from the live price instead.
+    # Bond and repo DV01 are worked out from the time left instead.
     fixed_dv01: Decimal | None = None
 
 
@@ -207,3 +207,26 @@ class Fill:
     accrued_interest: Decimal | None = None  # bonds
     repo_interest: Decimal | None = None  # repo, due at end_date
     end_date: date | None = None  # repo
+
+
+class SettlementKind(StrEnum):
+    COUPON = "COUPON"
+    MATURITY = "MATURITY"
+    REPO_END = "REPO_END"
+    EXPIRY = "EXPIRY"
+    EXERCISE = "EXERCISE"
+    ASSIGNMENT = "ASSIGNMENT"
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """Something the calendar did to a position, rather than a trade."""
+
+    kind: SettlementKind
+    symbol: str
+    quantity: Decimal  # the position it applied to
+    trade_date: date
+    text: str
+    interest: Decimal = ZERO  # cash received, or paid if negative
+    price: Decimal | None = None  # set when the position is closed, at this price
+    ts: datetime = field(default_factory=now)

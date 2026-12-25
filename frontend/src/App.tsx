@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type AssetClass, post, type Side, useEms } from "./api";
 import { Blotter } from "./Blotter";
-import { money, pnl, tone } from "./format";
+import { day, money, pnl, tone } from "./format";
 import { Market } from "./Market";
 import { Ticket } from "./Ticket";
 
@@ -30,9 +30,11 @@ export function App() {
     if (first) choose(first.symbol);
   }
 
-  // Dated symbols disappear when the server restarts on a later day.
-  const instrument = instruments.get(pick.symbol) ?? instruments.values().next().value!;
-  const row = snapshot.market.find((r) => r.quote.symbol === instrument.symbol)!;
+  // Dated symbols disappear when a new trading day starts.
+  const row =
+    snapshot.market.find((r) => r.quote.symbol === pick.symbol && instruments.has(pick.symbol)) ??
+    snapshot.market[0]!;
+  const instrument = instruments.get(row.quote.symbol)!;
   const { account, kill_switch: stopped } = snapshot;
   const stats: [string, string, string?][] = [
     ["Net P&L", pnl(account.net_pnl), tone(account.net_pnl)],
@@ -46,7 +48,7 @@ export function App() {
     <div className="app">
       <header className="top">
         <h1>Mango</h1>
-        <span className="badge">Simulated market</span>
+        <span className="badge">Simulated market, {day(snapshot.trade_date)}</span>
         <dl>
           {stats.map(([label, value, className]) => (
             <div key={label}>

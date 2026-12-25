@@ -92,12 +92,25 @@ export interface Position {
   symbol: string;
   quantity: Decimal;
   average_price: Decimal;
-  mark: Decimal;
+  /** Null once the instrument has expired. */
+  mark: Decimal | null;
   unrealized: Decimal;
   realized: Decimal;
+  carry: Decimal;
   commission: Decimal;
   exposure: Decimal;
   dv01: Decimal;
+}
+
+export interface Settlement {
+  kind: "COUPON" | "MATURITY" | "REPO_END" | "EXPIRY" | "EXERCISE" | "ASSIGNMENT";
+  symbol: string;
+  quantity: Decimal;
+  trade_date: string;
+  text: string;
+  interest: Decimal;
+  price: Decimal | null;
+  ts: string;
 }
 
 export interface Snapshot {
@@ -109,13 +122,16 @@ export interface Snapshot {
     net_pnl: Decimal;
     unrealized: Decimal;
     realized: Decimal;
+    carry: Decimal;
     commission: Decimal;
     gross_exposure: Decimal;
     net_dv01: Decimal;
     repo_borrowed: Decimal;
     repo_lent: Decimal;
   };
+  settlements: Settlement[];
   kill_switch: boolean;
+  trade_date: string;
 }
 
 export interface OrderRequest {
@@ -171,11 +187,17 @@ export function useEms() {
     let retry: number | undefined;
     let stopped = false;
 
+    let loadedFor: string | undefined;
+
+    async function loadInstruments() {
+      const list: Instrument[] = await (await fetch("/api/instruments")).json();
+      if (!stopped) setInstruments(new Map(list.map((i) => [i.symbol, i])));
+    }
+
     async function connect() {
       try {
-        const list: Instrument[] = await (await fetch("/api/instruments")).json();
+        await loadInstruments();
         if (stopped) return;
-        setInstruments(new Map(list.map((i) => [i.symbol, i])));
       } catch {
         if (!stopped) retry = window.setTimeout(connect, 1000);
         return;
@@ -183,7 +205,11 @@ export function useEms() {
       socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws`);
       socket.binaryType = "arraybuffer";
       socket.onmessage = (message) => {
-        setSnapshot(JSON.parse(new TextDecoder().decode(message.data)));
+        const next: Snapshot = JSON.parse(new TextDecoder().decode(message.data));
+        // New contracts are listed each trading day.
+        if (loadedFor && loadedFor !== next.trade_date) loadInstruments().catch(() => socket?.close());
+        loadedFor = next.trade_date;
+        setSnapshot(next);
         setConnected(true);
       };
       socket.onclose = () => {

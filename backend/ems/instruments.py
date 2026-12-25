@@ -159,7 +159,6 @@ def build_catalog(today: date) -> dict[str, Instrument]:
                 end_date=end,
                 collateral=collateral,
                 haircut_pct=D(2),
-                fixed_dv01=-D(days) / 3_600_000,
             )
         )
 

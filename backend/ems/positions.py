@@ -1,9 +1,14 @@
-"""Average-cost position keeping, in the instrument's own currency."""
+"""Average-cost position keeping, in the instrument's own currency.
+
+Bond prices exclude accrued interest and repo has no price at all, so interest
+is kept apart from price gains, as carry.
+"""
 
 from dataclasses import dataclass
 from decimal import Decimal
 
-from .domain import ZERO, Fill, Instrument
+from . import analytics
+from .domain import ZERO, AssetClass, Fill, Instrument, Settlement
 
 
 @dataclass
@@ -13,10 +18,12 @@ class Position:
     average_price: Decimal = ZERO
     realized: Decimal = ZERO
     commission: Decimal = ZERO
+    interest: Decimal = ZERO  # interest cash received less paid
 
     def apply(self, fill: Fill) -> None:
         change = fill.quantity * fill.side.sign
         self.commission += fill.commission
+        self.interest -= (fill.accrued_interest or ZERO) * fill.side.sign
 
         if self.quantity * change >= 0:  # opening or adding
             total = abs(self.quantity) + fill.quantity
@@ -37,5 +44,31 @@ class Position:
         elif self.quantity * before < 0:  # flipped through zero
             self.average_price = fill.price
 
+    def settle(self, settlement: Settlement) -> None:
+        self.interest += settlement.interest
+        if settlement.price is not None:  # closes the position
+            self.realized += (
+                (settlement.price - self.average_price)
+                * self.quantity
+                * self.instrument.multiplier
+            )
+            self.quantity = self.average_price = ZERO
+
     def unrealized(self, mark: Decimal) -> Decimal:
-        return (mark - self.average_price) * self.quantity * self.instrument.multiplier
+        i = self.instrument
+        multiplier = i.multiplier
+        if i.asset_class is AssetClass.REPO:
+            # A rate change only matters for the days that are left.
+            multiplier = analytics.repo_year_fraction_left(i) / 100
+        return (mark - self.average_price) * self.quantity * multiplier
+
+    def carry(self) -> Decimal:
+        """Interest earned less paid, including what has accrued but not settled."""
+        i = self.instrument
+        accrued = ZERO
+        if self.quantity and i.asset_class is AssetClass.BOND:
+            accrued = self.quantity * analytics.accrued_per_100(i) / 100
+        elif i.asset_class is AssetClass.REPO:
+            elapsed = i.multiplier - analytics.repo_year_fraction_left(i) / 100
+            accrued = -self.quantity * self.average_price * elapsed
+        return self.interest + accrued

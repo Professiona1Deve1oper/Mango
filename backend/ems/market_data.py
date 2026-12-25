@@ -73,6 +73,8 @@ class SimulatedMarket:
                     i.right, self._prices[i.underlying], float(i.strike),
                     years_to(i.expiry), RISK_FREE_RATE, OPTION_VOL[i.underlying],
                 ).price  # fmt: skip
+            case AssetClass.BOND if settle >= i.maturity:
+                return 100
             case AssetClass.BOND:
                 return pricing.bond_price(
                     float(i.coupon), i.maturity, settle, self._yields[i.tenor_years]

@@ -7,8 +7,9 @@ and tests need no event loop.
 import contextlib
 import itertools
 import logging
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from . import analytics as an
@@ -26,10 +27,13 @@ from .domain import (
     OrderType,
     Quote,
     ReportKind,
+    Settlement,
+    SettlementKind,
+    Side,
     now,
 )
 from .positions import Position
-from .store import Store
+from .store import Entry, Store
 from .venues import Venue
 
 log = logging.getLogger(__name__)
@@ -52,9 +56,10 @@ class PositionView:
     symbol: str
     quantity: Decimal
     average_price: Decimal
-    mark: Decimal
+    mark: Decimal | None  # None once the instrument has expired
     unrealized: Decimal
     realized: Decimal
+    carry: Decimal
     commission: Decimal
     exposure: Decimal
     dv01: Decimal
@@ -65,6 +70,7 @@ class Account:
     net_pnl: Decimal
     unrealized: Decimal
     realized: Decimal
+    carry: Decimal
     commission: Decimal
     gross_exposure: Decimal  # excludes repo
     net_dv01: Decimal
@@ -91,13 +97,18 @@ class Engine:
         self.opening_mids: dict[str, Decimal] = {}
         self.orders: dict[str, Order] = {}
         self.fills: list[Fill] = []
+        self.settlements: list[Settlement] = []
         self.positions: dict[str, Position] = {}
+        saved_date = self.store.get("trade_date")
+        # The day positions were last rolled to.
+        self.date = date.fromisoformat(saved_date) if saved_date else dates.trade_date()
         self.kill_switch = self.store.get("kill_switch") == "on"
         self._venues = venues
         self._requests: dict[str, tuple[OrderRequest, Order]] = {}
         self._executions: set[tuple[str, str]] = set()
         self._changed_orders: dict[str, Order] = {}
-        self._new_entries: list[Fill] = []
+        self._new_entries: list[Entry] = []
+        self._new_settings: dict[str, str] = {}
         self._save_depth = 0
         for order, request in self.store.orders():
             self.orders[order.id] = order
@@ -113,11 +124,12 @@ class Engine:
         for order in self.open_orders():
             self._venue_for(order).restore(order)
 
-    def held(self) -> set[str]:
-        """Symbols that need prices whether or not they are still listed."""
-        return {s for s, p in self.positions.items() if p.quantity} | {
-            o.symbol for o in self.open_orders()
-        }
+    def needs_quotes(self, listed: Set[str]) -> set[str]:
+        """What is listed, what is still held, and the stocks behind any options."""
+        symbols = set(listed)
+        symbols |= {s for s, p in self.positions.items() if p.quantity}
+        symbols |= {o.symbol for o in self.open_orders()}
+        return symbols | {u for s in symbols if (u := self.instruments[s].underlying)}
 
     # --- Saving ---
 
@@ -137,22 +149,35 @@ class Engine:
                 self._save()
 
     def _save(self) -> None:
-        orders, entries = self._changed_orders, self._new_entries
-        self._changed_orders, self._new_entries = {}, []
-        if orders or entries:
+        orders, entries, settings = self._changed_orders, self._new_entries, self._new_settings
+        self._changed_orders, self._new_entries, self._new_settings = {}, [], {}
+        if orders or entries or settings:
             self.store.write(
                 orders=[(o, self._requests[o.client_order_id][0]) for o in orders.values()],
                 ledger=entries,
                 instruments=[
-                    i for o in orders.values() if (i := self.instruments.get(o.symbol))
+                    i for x in (*orders.values(), *entries)
+                    if (i := self.instruments.get(x.symbol))
                 ],
+                settings=settings,
             )
 
-    def _book(self, entry: Fill) -> None:
-        self.fills.append(entry)
-        self._executions.add((entry.venue, entry.execution_id))
-        instrument = self.instruments[entry.symbol]
-        self.positions.setdefault(entry.symbol, Position(instrument)).apply(entry)
+    def _book(self, entry: Entry) -> None:
+        """Apply a ledger entry to positions. Also replays the ledger at startup."""
+        position = self.positions.setdefault(
+            entry.symbol, Position(self.instruments[entry.symbol])
+        )
+        if isinstance(entry, Fill):
+            self.fills.append(entry)
+            self._executions.add((entry.venue, entry.execution_id))
+            position.apply(entry)
+        else:
+            self.settlements.append(entry)
+            position.settle(entry)
+
+    def _post(self, entry: Entry) -> None:
+        self._book(entry)
+        self._new_entries.append(entry)
 
     def _venue_for(self, order: Order) -> Venue:
         return self._venues[self.instruments[order.symbol].asset_class]
@@ -263,12 +288,8 @@ class Engine:
             return "Unknown symbol"
         if venue is None:
             return f"No venue for {instrument.asset_class}"
-        today = dates.trade_date()
-        last_day = instrument.expiry or instrument.maturity
-        if last_day and last_day < today:
-            return "Instrument has expired"
-        if instrument.start_date and instrument.start_date != dates.next_settlement_day(today):
-            return "Repo dates are out of date; restart the server to roll them"
+        if closed := self._closed_reason(instrument):
+            return closed
         if order.type is OrderType.STOP and instrument.asset_class in NO_STOPS:
             return f"Stop orders are not supported for {instrument.asset_class.lower()}s"
         if order.quantity % instrument.lot:
@@ -282,6 +303,16 @@ class Engine:
                 return f"Price must be a multiple of {instrument.tick:f}"
         return None
 
+    def _closed_reason(self, i: Instrument) -> str | None:
+        today = dates.trade_date()
+        if i.expiry and i.expiry < today:
+            return "Contract has expired"
+        if i.maturity and i.maturity <= an.settle_date(i):
+            return "Bond has matured"
+        if i.start_date and i.start_date != dates.next_settlement_day(today):
+            return "This repo has already started"
+        return None
+
     def _worst_case_positions(self) -> dict[str, Decimal]:
         """The larger of each instrument's long and short, if open orders filled."""
         longs = {s: p.quantity for s, p in self.positions.items()}
@@ -293,6 +324,98 @@ class Engine:
             s: max(longs.get(s, ZERO), shorts.get(s, ZERO)) for s in longs.keys() | shorts.keys()
         }
         return {s: quantity for s, quantity in worst.items() if quantity}
+
+    # --- The calendar ---
+
+    def roll(self, listed: Mapping[str, Instrument]) -> None:
+        """Move to a new trade date: settle whatever fell due since the last one.
+
+        Contracts settle at the last price seen. Safe to repeat: the new date is
+        saved in the same transaction as everything it caused.
+        """
+        today = dates.trade_date()
+        with self._saving():
+            for symbol, instrument in listed.items():
+                self.instruments[symbol] = instrument
+            for order in self.open_orders():
+                if self._closed_reason(self.instruments[order.symbol]):
+                    self.cancel(order.id)
+            for position in list(self.positions.values()):
+                if position.quantity:
+                    for entry in self._due(position, today):
+                        self._post(entry)
+            self.date = today
+            self._new_settings["trade_date"] = today.isoformat()
+
+        quoted = self.needs_quotes(listed.keys())
+        self.quotes = {s: q for s, q in self.quotes.items() if s in quoted}
+        self.analytics = {s: a for s, a in self.analytics.items() if s in quoted}
+        self.opening_mids = {s: q.mid for s, q in self.quotes.items()}
+
+    def _due(self, position: Position, today: date) -> Iterator[Entry]:
+        i, held = position.instrument, position.quantity
+
+        def settlement(kind: SettlementKind, text: str, **amounts) -> Settlement:
+            return Settlement(kind, i.symbol, held, today, text, **amounts)
+
+        if i.asset_class is AssetClass.BOND:
+            settles = dates.add_settlement_days(today, 1)
+            before = dates.add_settlement_days(self.date, 1)
+            for paid in an.pricing.coupon_dates(i.maturity, before, settles):
+                yield settlement(
+                    SettlementKind.COUPON,
+                    f"{i.coupon.normalize():f}% coupon of {paid:%d %b %Y}",
+                    interest=round(held * i.coupon / 200, 2),
+                )
+            if i.maturity <= settles:
+                yield settlement(
+                    SettlementKind.MATURITY, "Repaid at face value", price=Decimal(100)
+                )
+
+        elif i.asset_class is AssetClass.REPO:
+            if i.end_date <= dates.next_settlement_day(today):
+                interest = round(-held * position.average_price * i.multiplier, 2)
+                yield settlement(
+                    SettlementKind.REPO_END,
+                    "Cash repaid" if held > 0 else "Cash returned",
+                    interest=interest,
+                    price=position.average_price,
+                )
+
+        elif i.expiry is None or i.expiry >= today:
+            return
+
+        elif i.asset_class is AssetClass.OPTION:
+            spot = self.quotes[i.underlying].mid
+            is_call = i.right == "C"
+            in_the_money = spot - i.strike if is_call else i.strike - spot
+            if in_the_money < Decimal("0.01"):
+                yield settlement(SettlementKind.EXPIRY, "Expired worthless", price=ZERO)
+                return
+            kind = SettlementKind.EXERCISE if held > 0 else SettlementKind.ASSIGNMENT
+            side = Side.BUY if (held > 0) == is_call else Side.SELL
+            shares = abs(held) * i.multiplier
+            verb = "bought" if side is Side.BUY else "sold"
+            # The premium is written off here, and its value moves into the
+            # shares, which trade at the strike.
+            yield settlement(
+                kind, f"{shares:f} {i.underlying} {verb} at {i.strike:f}", price=ZERO
+            )
+            yield Fill(
+                execution_id=f"{kind}-{i.symbol}",
+                order_id="",
+                symbol=i.underlying,
+                side=side,
+                quantity=shares,
+                price=i.strike,
+                commission=ZERO,
+                venue="",
+                settle_date=dates.add_settlement_days(i.expiry, 1),
+            )
+
+        else:
+            last = self.quotes[i.symbol].mid
+            yield settlement(SettlementKind.EXPIRY, f"Settled at {last:f}", price=last)
 
     # --- Venue reports ---
 
@@ -335,8 +458,7 @@ class Engine:
             log.warning("Ignored duplicate execution %s", report.execution_id)
             return
         fill = self._make_fill(order, report)
-        self._book(fill)
-        self._new_entries.append(fill)
+        self._post(fill)
 
         already = order.average_price or ZERO
         total = order.filled_quantity + fill.quantity
@@ -362,9 +484,8 @@ class Engine:
         settle = an.settle_date(i)
         extra = {}
         if i.asset_class is AssetClass.BOND:
-            per_100 = an.pricing.accrued_interest(float(i.coupon), i.maturity, settle)
             extra["yield_pct"] = round(Decimal(an.yield_at(i, report.price)), 4)
-            extra["accrued_interest"] = round(Decimal(per_100) * report.quantity / 100, 2)
+            extra["accrued_interest"] = round(an.accrued_per_100(i) * report.quantity / 100, 2)
         elif i.asset_class is AssetClass.REPO:
             extra["repo_interest"] = round(report.price * report.quantity * i.multiplier, 2)
             extra["end_date"] = i.end_date
@@ -396,19 +517,21 @@ class Engine:
         views = []
         for symbol, p in self.positions.items():
             fx = an.usd_rate(p.instrument.currency, self.quotes)
-            mark = self.quotes[symbol].mid
-            values = self.analytics[symbol]
+            # Expired instruments have no quote, and nothing left to value.
+            mark = self.quotes[symbol].mid if symbol in self.quotes else None
+            values = self.analytics[symbol] if p.quantity else None
             views.append(
                 PositionView(
                     symbol=symbol,
                     quantity=p.quantity,
                     average_price=p.average_price,
                     mark=mark,
-                    unrealized=p.unrealized(mark) * fx,
+                    unrealized=p.unrealized(mark) * fx if p.quantity else ZERO,
                     realized=p.realized * fx,
+                    carry=p.carry() * fx,
                     commission=p.commission * fx,
-                    exposure=p.quantity * values.exposure,
-                    dv01=p.quantity * values.dv01,
+                    exposure=p.quantity * values.exposure if values else ZERO,
+                    dv01=p.quantity * values.dv01 if values else ZERO,
                 )
             )
         return views
@@ -422,12 +545,14 @@ class Engine:
 
         unrealized = total(v.unrealized for v in views)
         realized = total(v.realized for v in views)
+        carry = total(v.carry for v in views)
         commission = total(v.commission for v in views)
         repo = [v.exposure for v in views if is_repo(v)]
         return Account(
-            net_pnl=unrealized + realized - commission,
+            net_pnl=unrealized + realized + carry - commission,
             unrealized=unrealized,
             realized=realized,
+            carry=carry,
             commission=commission,
             gross_exposure=total(abs(v.exposure) for v in views if not is_repo(v)),
             net_dv01=total(v.dv01 for v in views),
