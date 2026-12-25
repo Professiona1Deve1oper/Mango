@@ -12,6 +12,7 @@ import {
   type Settlement,
   type Snapshot,
 } from "./api";
+import { Alerts } from "./Alerts";
 import { Basket } from "./Basket";
 import { Risk } from "./Risk";
 import { Stress } from "./Stress";
@@ -28,7 +29,7 @@ const STATUS: Record<Order["status"], string> = {
 };
 const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -42,6 +43,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
   const [tab, setTab] = useState<Tab>("positions");
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
   const running = snapshot.algos.filter((a) => a.algo.status === "RUNNING").length;
+  const waiting = snapshot.alerts.filter((a) => !a.reached_at).length;
   // Closed positions stay for as long as they could be traded again.
   const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
   const positions = snapshot.positions.filter(
@@ -56,6 +58,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
     ["basket", "Basket"],
     ["fills", "Fills"],
     ["events", "Expiries and coupons"],
+    ["alerts", waiting ? `Alerts (${waiting})` : "Alerts"],
     ["risk", "Risk limits"],
     ["stress", "Stress tests"],
     ["days", "Daily P&L"],
@@ -96,6 +99,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "risk" && <Risk limits={snapshot.limits} usage={snapshot.usage} />}
         {tab === "stress" && <Stress results={snapshot.stress} />}
         {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
+        {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
         {tab === "days" && <Days rows={snapshot.days} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
