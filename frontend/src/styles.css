@@ -51,7 +51,9 @@ main {
 .tabs button:not(.action) { padding: 10px 0 8px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs button:not(.action):hover { color: var(--text); }
 .tabs button[aria-current="true"] { color: var(--text); border-color: var(--text); font-weight: 600; }
-.tabs .action { margin: auto 0 auto auto; }
+.tabs .action { margin: auto 0; white-space: nowrap; }
+.tabs button + .action, .tabs .action:first-of-type { margin-left: auto; }
+.tabs .action + .action { margin-left: -10px; }
 .tabs :focus-visible { outline-offset: -2px; }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -74,7 +76,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .side::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .side.buy::before { background: var(--buy); }
 .side.sell::before { background: var(--sell); }
-.action { border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+.action { color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
 .action:hover { background: var(--raised); }
 .link { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .history ol { list-style: none; padding: 4px 0 4px 4px; text-align: left; color: var(--muted); max-height: 160px; overflow: auto; }

@@ -22,6 +22,7 @@ const STATUS: Record<Order["status"], string> = {
   CANCELED: "Cancelled",
   REJECTED: "Rejected",
 };
+const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
 type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress";
 
@@ -64,6 +65,11 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
           <button className="action" onClick={() => run("/api/cancel-all")}>
             Cancel everything working
           </button>
+        )}
+        {(EXPORTED as string[]).includes(tab) && (
+          <a className="action" href={`/api/export/${tab}.csv`} download>
+            Download CSV
+          </a>
         )}
       </nav>
       <div className="scroll">

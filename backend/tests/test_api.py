@@ -1,3 +1,5 @@
+import csv
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,6 +42,19 @@ def test_history_grows_and_unknown_symbols_are_empty():
     with TestClient(create_app(seed=1)) as client:
         assert len(client.get("/api/history", params={"symbol": "EUR/USD"}).json()) >= 1
         assert client.get("/api/history", params={"symbol": "nope"}).json() == []
+
+
+def test_csv_export(client):
+    client.post("/api/orders", json=order(quantity="1000"))
+    for name in ("positions", "orders", "fills", "events"):
+        response = client.get(f"/api/export/{name}.csv")
+        assert response.headers["content-type"].startswith("text/csv")
+        rows = list(csv.DictReader(response.text.splitlines(), restkey="extra"))
+        assert (len(rows) >= 1) == (name != "events")
+        assert all("extra" not in row for row in rows)
+        if name in ("positions", "orders"):
+            assert rows[0]["quantity"].isdigit()
+    assert client.get("/api/export/secrets.csv").status_code == 422
 
 
 def test_stream_sends_updates(client):

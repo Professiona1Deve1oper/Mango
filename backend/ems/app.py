@@ -2,6 +2,9 @@
 
 import asyncio
 import contextlib
+import csv
+import dataclasses
+import io
 import itertools
 import json
 import logging
@@ -9,9 +12,10 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
@@ -81,6 +85,29 @@ class KillSwitch(BaseModel):
 
 
 snapshot_json = TypeAdapter(Snapshot)
+
+
+def to_csv(kind: type, rows: list, leave_out: tuple[str, ...] = ()) -> str:
+    names = [f.name for f in dataclasses.fields(kind) if f.name not in leave_out]
+
+    def text(value: object) -> object:
+        # Plain digits: spreadsheets misread 1E+3, and full precision is noise.
+        if isinstance(value, Decimal):
+            return f"{round(value, 10).normalize():f}"
+        return value.isoformat() if isinstance(value, date) else value
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(names)
+    writer.writerows([text(getattr(row, name)) for name in names] for row in rows)
+    return out.getvalue()
+
+
+class Export(StrEnum):
+    POSITIONS = "positions"
+    ORDERS = "orders"
+    FILLS = "fills"
+    EVENTS = "events"
 
 
 class Simulation:
@@ -206,6 +233,25 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
     @app.get("/api/history")
     async def history(symbol: str) -> list[tuple[int, float]]:
         return list(simulation.history.get(symbol, ()))
+
+    @app.get("/api/export/{what}.csv")
+    async def export(what: Export) -> Response:
+        """The full history, not only what is on screen."""
+        match what:
+            case Export.POSITIONS:
+                body = to_csv(PositionView, engine.position_views())
+            case Export.ORDERS:
+                hidden = ("client_order_id", "events", "amendment")
+                body = to_csv(Order, list(engine.orders.values()), hidden)
+            case Export.FILLS:
+                body = to_csv(Fill, engine.fills)
+            case Export.EVENTS:
+                body = to_csv(Settlement, engine.settlements)
+        name = f"mango-{what}-{engine.date}.csv"
+        return Response(
+            body, media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )  # fmt: skip
 
     @app.post("/api/orders")
     async def submit(request: OrderRequest) -> Order:
