@@ -35,6 +35,8 @@ class _Resting:
 
 
 class SimulatedVenue:
+    ends_day_orders = False
+
     def __init__(self, name: str, commission: Callable[[Decimal], Decimal]):
         """`commission` maps a filled quantity to a fee."""
         self.name = name

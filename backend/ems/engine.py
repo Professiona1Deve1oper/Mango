@@ -34,6 +34,7 @@ from .domain import (
     SettlementKind,
     Side,
     Terms,
+    TimeInForce,
     Transfer,
     now,
 )
@@ -132,6 +133,8 @@ class Engine:
         self._new_entries: list[Entry] = []
         self._new_settings: dict[str, str] = {}
         self._save_depth = 0
+        # Why Mango itself cancelled an order, to show instead of the venue's reason.
+        self._cancel_reasons: dict[str, str] = {}
         for order, request in self.store.orders():
             self.orders[order.id] = order
             if order.status.is_open:
@@ -319,14 +322,20 @@ class Engine:
             venue=venue.name if venue else "",
         )
 
-    def cancel(self, order_id: str) -> Order:
+    def cancel(self, order_id: str, reason: str | None = None) -> Order:
+        """Ask the venue to cancel. Give a reason if it was not the user's choice."""
         order = self.orders.get(order_id)
         if order is None:
             raise UnknownOrder(order_id)
         if order.status.is_open and order.status is not OrderStatus.PENDING_CANCEL:
             previous = order.status
+            if reason:
+                self._cancel_reasons[order_id] = reason
             with self._saving():
-                self._record(order, OrderStatus.PENDING_CANCEL, "Cancel requested")
+                self._record(
+                    order, OrderStatus.PENDING_CANCEL,
+                    f"Cancel requested: {reason}" if reason else "Cancel requested",
+                )  # fmt: skip
                 try:
                     self._venue_for(order).cancel(order)
                 except Exception:
@@ -615,8 +624,12 @@ class Engine:
             for symbol, instrument in listed.items():
                 self.instruments[symbol] = instrument
             for order in self.open_orders():
-                if self._closed_reason(self.instruments[order.symbol]):
-                    self.cancel(order.id)
+                reason = self._closed_reason(self.instruments[order.symbol])
+                day_over = today > self.date and order.time_in_force is TimeInForce.DAY
+                if reason is None and day_over and not self._venue_for(order).ends_day_orders:
+                    reason = "The trading day ended"
+                if reason:
+                    self.cancel(order.id, reason)
             for position in list(self.positions.values()):
                 if position.quantity:
                     for entry in self._due(position, today):
@@ -725,8 +738,8 @@ class Engine:
                 order.triggered = True
                 self._record(order, order.status, "Stop triggered")
             case ReportKind.CANCELED:
-                order.reason = report.reason
-                self._record(order, OrderStatus.CANCELED, report.reason)
+                order.reason = self._cancel_reasons.pop(order.id, report.reason)
+                self._record(order, OrderStatus.CANCELED, order.reason)
             case ReportKind.CANCEL_REJECTED:
                 status = (
                     OrderStatus.PARTIALLY_FILLED if order.filled_quantity else OrderStatus.WORKING

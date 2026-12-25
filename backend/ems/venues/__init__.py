@@ -17,6 +17,8 @@ class Venue(Protocol):
     """
 
     name: str
+    # Whether it cancels DAY orders by itself. If not, Mango does it at the roll.
+    ends_day_orders: bool
 
     def connect(self, on_report: ReportHandler) -> None: ...
 

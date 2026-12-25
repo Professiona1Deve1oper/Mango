@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 export type AssetClass = "EQUITY" | "OPTION" | "FUTURE" | "BOND" | "REPO" | "YIELD" | "FX";
 export type Side = "BUY" | "SELL";
 export type OrderType = "MARKET" | "LIMIT" | "STOP";
-export type TimeInForce = "GTC" | "IOC" | "FOK";
+export type TimeInForce = "GTC" | "DAY" | "IOC" | "FOK";
 
 /** A decimal sent as a string, so no precision is lost on the way. */
 type Decimal = string;

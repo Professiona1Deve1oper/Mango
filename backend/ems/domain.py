@@ -45,6 +45,7 @@ class OrderType(StrEnum):
 
 class TimeInForce(StrEnum):
     GTC = "GTC"  # good till cancelled
+    DAY = "DAY"  # cancelled when the trading day ends
     IOC = "IOC"  # fill what you can now, cancel the rest
     FOK = "FOK"  # fill all of it now, or none
 
@@ -150,8 +151,9 @@ class OrderRequest(BaseModel):
             raise ValueError("Only limit orders take a limit")
         if (self.type is OrderType.STOP) != (self.stop_price is not None):
             raise ValueError("A stop price goes with a stop order, and only with one")
-        if self.type is OrderType.STOP and self.time_in_force is not TimeInForce.GTC:
-            raise ValueError("Stop orders must be GTC")
+        rests = self.time_in_force in (TimeInForce.GTC, TimeInForce.DAY)
+        if self.type is OrderType.STOP and not rests:
+            raise ValueError("Stop orders must be GTC or DAY")
         return self
 
 

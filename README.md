@@ -20,7 +20,8 @@ simulated money.
 
 ## What it does
 
-- **Orders:** market, limit and stop orders, which can be amended or cancelled while working.
+- **Orders:** market, limit and stop orders, which can be amended or cancelled while working, and
+  can last until cancelled or for today only.
 - **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send.
   `b` and `s` switch between buy and sell.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked

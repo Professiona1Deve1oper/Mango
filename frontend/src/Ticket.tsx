@@ -85,6 +85,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   // A broker answers after the click, so follow the order rather than its first state.
   const outcome =
     result && "id" in result ? describe(orders.find((o) => o.id === result.id) ?? result, i) : result;
+  const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
@@ -154,7 +155,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
       side,
       type,
       quantity,
-      time_in_force: type === "STOP" ? "GTC" : tif,
+      time_in_force: rests ? (tif === "DAY" ? "DAY" : "GTC") : tif,
       ...(type === "LIMIT" && (useYield ? { limit_yield: level } : { limit_price: level })),
       ...(type === "STOP" && { stop_price: level }),
     };
@@ -276,13 +277,14 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         </label>
       )}
 
-      {type !== "STOP" && strategy === "NONE" && (
+      {strategy === "NONE" && (
         <label>
           <span>Time in force</span>
-          <select value={tif} onChange={(e) => setTif(e.target.value as TimeInForce)}>
+          <select value={rests && tif !== "DAY" ? "GTC" : tif} onChange={(e) => setTif(e.target.value as TimeInForce)}>
             <option value="GTC">Until cancelled</option>
-            <option value="IOC">Immediate or cancel</option>
-            <option value="FOK">Fill or kill</option>
+            <option value="DAY">Today only</option>
+            {!rests && <option value="IOC">Immediate or cancel</option>}
+            {!rests && <option value="FOK">Fill or kill</option>}
           </select>
         </label>
       )}

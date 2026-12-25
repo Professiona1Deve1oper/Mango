@@ -83,6 +83,7 @@ class DealerVenue:
     """Fills an order in full at the price the dealer quoted."""
 
     name = "SIM-DEALERS"
+    ends_day_orders = False
 
     def connect(self, on_report: ReportHandler) -> None:
         self._report = on_report

@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import random
+from datetime import timedelta
 from decimal import Decimal as D
 from uuid import uuid4
 
@@ -91,6 +92,18 @@ async def test_a_stock_order_fills_at_the_real_price():
     assert [e.text for e in order.events] == [
         "Received", "Accepted by ALPACA-PAPER", "Filled 100 at 270.12"
     ]  # fmt: skip
+
+
+@run
+async def test_alpaca_ends_day_orders_itself():
+    p = await Paper(FakeAlpaca(fills=False)).start()
+    order = p.send("BUY", 1, type="LIMIT", limit_price="1.00", time_in_force="DAY")
+    await p.step()
+    assert p.fake.last["time_in_force"] == "day"
+    p.engine.date -= timedelta(1)
+    p.engine.roll(p.sim.listed)
+    await p.step()
+    assert order.status == "WORKING"  # placed after the close, it is for the next day
 
 
 @run

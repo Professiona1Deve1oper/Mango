@@ -41,6 +41,19 @@ def pnl(desk):
     return engine.account(engine.position_views()).net_pnl - engine.funds().interest
 
 
+def test_day_orders_end_with_the_day(desk, clock):
+    desk.quote("AAPL", 99, 100)
+    today = desk.send("BUY", 10, "AAPL", "LIMIT", limit_price=90, time_in_force="DAY")
+    stop = desk.send("BUY", 10, "AAPL", "STOP", stop_price=110, time_in_force="DAY")
+    kept = desk.send("BUY", 10, "AAPL", "LIMIT", limit_price=90)
+    roll(desk)  # a restart on the same day changes nothing
+    assert today.status == "WORKING"
+    clock.set(2026, 12, 15)
+    roll(desk)
+    assert [o.status for o in (today, stop, kept)] == ["CANCELED", "CANCELED", "WORKING"]
+    assert today.reason == "The trading day ended"
+
+
 @pytest.mark.parametrize(
     ("option", "side", "spot", "shares", "kind"),
     [
