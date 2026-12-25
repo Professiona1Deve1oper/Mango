@@ -66,7 +66,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
     ["algos", running ? `Algorithms (${running})` : "Algorithms"],
     ["basket", "Basket"],
     ["fills", "Fills"],
-    ["events", "Expiries and coupons"],
+    ["events", "Settlements"],
     ["alerts", waiting ? `Alerts (${waiting})` : "Alerts"],
     ["risk", "Risk limits"],
     ["stress", "Stress tests"],
