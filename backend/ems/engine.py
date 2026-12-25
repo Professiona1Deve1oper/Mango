@@ -757,7 +757,9 @@ class Engine:
                 terms, order.amendment = order.amendment, None
                 for name, value in dataclasses.asdict(terms).items():
                     setattr(order, name, value)
-                # It may have filled while the amendment was on its way.
+                # It may have filled while the amendment was on its way, even beyond
+                # the new quantity.
+                order.quantity = max(order.quantity, order.filled_quantity)
                 done = order.filled_quantity >= order.quantity
                 level = order.limit_price or order.stop_price
                 self._record(
