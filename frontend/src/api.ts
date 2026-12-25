@@ -204,6 +204,27 @@ export interface Day {
   total: Decimal;
 }
 
+export interface ClosedTrade {
+  symbol: string;
+  /** The most held at once, negative if short. */
+  quantity: Decimal;
+  opened_at: string;
+  closed_at: string;
+  pnl: Decimal;
+}
+
+export interface TradeStats {
+  trades: number;
+  winners: number;
+  losers: number;
+  average_win: Decimal | null;
+  average_loss: Decimal | null;
+  /** Money won for each dollar lost. */
+  profit_factor: Decimal | null;
+  best: Decimal | null;
+  worst: Decimal | null;
+}
+
 export interface Alert {
   id: number;
   symbol: string;
@@ -302,6 +323,8 @@ export interface Snapshot {
   limits: RiskLimits;
   usage: Usage;
   stress: StressResult[];
+  closed_trades: ClosedTrade[];
+  trade_stats: TradeStats;
   days: Day[];
   kill_switch: boolean;
   trade_date: string;

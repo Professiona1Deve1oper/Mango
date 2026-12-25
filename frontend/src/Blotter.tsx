@@ -2,7 +2,6 @@ import { type FormEvent, Fragment, useState } from "react";
 import {
   type Algo,
   type AlgoView,
-  type Day,
   type Fill,
   type Instrument,
   type Order,
@@ -17,7 +16,7 @@ import { Basket } from "./Basket";
 import { Broker } from "./Broker";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
-import { Products } from "./Products";
+import { Performance } from "./Performance";
 import { Risk } from "./Risk";
 import { Stress } from "./Stress";
 import { cost, day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
@@ -31,9 +30,11 @@ const STATUS: Record<Order["status"], string> = {
   CANCELED: "Cancelled",
   REJECTED: "Rejected",
 };
-const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
+const EXPORTS: Partial<Record<Tab, string>> = {
+  positions: "positions", orders: "orders", fills: "fills", events: "events", performance: "trades",
+};
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products" | "funds" | "broker";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "performance" | "basket" | "alerts" | "funds" | "broker";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -60,6 +61,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
   const tabs: [Tab, string][] = [
     ["positions", "Positions"],
     ["funds", "Cash and margin"],
+    ["performance", "Performance"],
     ["orders", working ? `Orders (${working})` : "Orders"],
     ["algos", running ? `Algorithms (${running})` : "Algorithms"],
     ["basket", "Basket"],
@@ -68,10 +70,8 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
     ["alerts", waiting ? `Alerts (${waiting})` : "Alerts"],
     ["risk", "Risk limits"],
     ["stress", "Stress tests"],
-    ["products", "By product"],
-    ["days", "Daily P&L"],
   ];
-  if (snapshot.broker) tabs.splice(2, 0, ["broker", "Broker"]);
+  if (snapshot.broker) tabs.splice(3, 0, ["broker", "Broker"]);
   return (
     <section className="panel blotter">
       <div className="tabrow">
@@ -92,8 +92,8 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
             Close all…
           </button>
         )}
-        {(EXPORTED as string[]).includes(tab) && (
-          <a className="action" href={`/api/export/${tab}.csv`} download>
+        {EXPORTS[tab] && (
+          <a className="action" href={`/api/export/${EXPORTS[tab]}.csv`} download>
             Download CSV
           </a>
         )}
@@ -119,10 +119,9 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "stress" && <Stress results={snapshot.stress} />}
         {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
         {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
-        {tab === "products" && <Products positions={snapshot.positions} interest={Number(snapshot.funds.interest)} instruments={instruments} />}
         {tab === "funds" && <Funds snapshot={snapshot} />}
         {tab === "broker" && snapshot.broker && <Broker broker={snapshot.broker} />}
-        {tab === "days" && <Days rows={snapshot.days} />}
+        {tab === "performance" && <Performance snapshot={snapshot} instruments={instruments} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>
@@ -586,42 +585,6 @@ function Events({ rows, instruments }: { rows: Settlement[]; instruments: Map<st
             <td className="text">{s.text}</td>
           </tr>
         ))}
-      </tbody>
-    </table>
-  );
-}
-
-function Days({ rows }: { rows: Day[] }) {
-  const largest = Math.max(...rows.map((d) => Math.abs(Number(d.net_pnl))), 0.01);
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th className="text">Day</th><th>Result</th><th className="text" aria-hidden />
-          <th>Price gains</th><th>Interest</th><th>Fees</th><th>Total so far</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((d, n) => {
-          const result = Number(d.net_pnl);
-          const share = (Math.abs(result) / largest) * 50;
-          return (
-            <tr key={d.date}>
-              <td className="text"><strong>{day(d.date)}</strong> {n === 0 && <span className="muted">so far</span>}</td>
-              <td className={tone(result)}><strong>{pnl(d.net_pnl)}</strong></td>
-              <td aria-hidden>
-                <div className="bar">
-                  <i className={result < 0 ? "down" : "up"}
-                    style={{ width: `${share}%`, left: result < 0 ? `${50 - share}%` : "50%" }} />
-                </div>
-              </td>
-              <td>{pnl(d.price_gains)}</td>
-              <td>{pnl(d.interest)}</td>
-              <td>{money(d.commission, 2)}</td>
-              <td className={tone(d.total)}>{pnl(d.total)}</td>
-            </tr>
-          );
-        })}
       </tbody>
     </table>
   );

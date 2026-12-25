@@ -37,7 +37,8 @@ simulated money.
   interest, and borrowing from the broker costs it.
 - **Risk:** limits checked before every order, stress tests, and suggested futures trades to
   hedge the book's stock delta and DV01.
-- **Results:** P&L by position, product and day, and CSV downloads.
+- **Results:** P&L by position, product and day, a chart of the total, statistics on closed
+  trades such as the share that won, and CSV downloads.
 
 ## Run it
 

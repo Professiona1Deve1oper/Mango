@@ -40,6 +40,7 @@ from .domain import (
 )
 from .positions import Position, cash_moved
 from .store import Entry, Store
+from .trades import ClosedTrade, TradeLog
 from .venues import Venue
 
 log = logging.getLogger(__name__)
@@ -122,6 +123,7 @@ class Engine:
         self.transfers: list[Transfer] = []
         self.cash_interest: list[CashInterest] = []
         self.positions: dict[str, Position] = {}
+        self._trades = TradeLog()
         saved_date = self.store.get("trade_date")
         # The day positions were last rolled to.
         self.date = date.fromisoformat(saved_date) if saved_date else dates.trade_date()
@@ -213,10 +215,10 @@ class Engine:
         if isinstance(entry, Fill):
             self.fills.append(entry)
             self._executions.add((entry.venue, entry.execution_id))
-            position.apply(entry)
+            self._trades.record(position, entry, position.apply)
         else:
             self.settlements.append(entry)
-            position.settle(entry)
+            self._trades.record(position, entry, position.settle)
 
     def _post(self, entry: Entry) -> None:
         self._book(entry)
@@ -846,6 +848,9 @@ class Engine:
         self._changed_orders[order.id] = order
 
     # --- Valuation ---
+
+    def closed_trades(self) -> list[ClosedTrade]:
+        return self._trades.closed(lambda currency: an.usd_rate(currency, self.quotes))
 
     def position_views(self) -> list[PositionView]:
         views = []

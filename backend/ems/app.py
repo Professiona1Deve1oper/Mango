@@ -62,6 +62,8 @@ from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
 from .store import Store
 from .stress import SCENARIOS, Shock, StressResult
+from .trades import ClosedTrade, TradeStats
+from .trades import stats as trade_stats
 from .venues.simulated import SimulatedVenue
 
 log = logging.getLogger(__name__)
@@ -123,6 +125,8 @@ class Snapshot:
     limits: RiskLimits
     usage: Usage
     stress: list[StressResult]
+    closed_trades: list[ClosedTrade]  # newest first
+    trade_stats: TradeStats
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
     trade_date: date
@@ -180,6 +184,7 @@ class Export(StrEnum):
     ORDERS = "orders"
     FILLS = "fills"
     EVENTS = "events"
+    TRADES = "trades"
 
 
 class WrongDatabase(Exception):
@@ -390,6 +395,7 @@ class Simulation:
         recent = {o.id for o in orders[-HISTORY:]}
         views = e.position_views()
         account = e.account(views)
+        closed = e.closed_trades()
         return Snapshot(
             market=[
                 MarketRow(
@@ -412,6 +418,8 @@ class Simulation:
             limits=e.limits,
             usage=e.risk_usage(),
             stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
+            closed_trades=closed[: -HISTORY - 1 : -1],
+            trade_stats=trade_stats(closed),
             days=self._days(account),
             kill_switch=e.kill_switch,
             trade_date=e.date,
@@ -482,6 +490,8 @@ def create_app(
                 body = to_csv(Order, list(engine.orders.values()), hidden)
             case Export.FILLS:
                 body = to_csv(Fill, engine.fills)
+            case Export.TRADES:
+                body = to_csv(ClosedTrade, engine.closed_trades())
             case Export.EVENTS:
                 body = to_csv(Settlement, engine.settlements)
         name = f"mango-{what}-{engine.date}.csv"
