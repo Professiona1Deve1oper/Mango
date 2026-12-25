@@ -107,6 +107,15 @@ class Quote:
         return (self.bid + self.ask) / 2
 
 
+@dataclass(frozen=True)
+class Transfer:
+    """Cash paid into the account, or taken out if negative."""
+
+    amount: Decimal
+    trade_date: date
+    ts: datetime = field(default_factory=now)
+
+
 Amount = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=10)]
 Yield = Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)]
 

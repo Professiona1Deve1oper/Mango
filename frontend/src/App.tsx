@@ -40,15 +40,16 @@ export function App() {
     snapshot.market[0]!;
   const instrument = instruments.get(row.quote.symbol)!;
   const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
-  const { account, kill_switch: stopped } = snapshot;
+  const { account, funds, kill_switch: stopped } = snapshot;
+  const position = snapshot.positions.find((p) => p.symbol === instrument.symbol);
   const stats: [string, string, string?][] = [
     ["Today", pnl(snapshot.days[0]!.net_pnl), tone(snapshot.days[0]!.net_pnl)],
     ["Total P&L", pnl(account.net_pnl), tone(account.net_pnl)],
+    ["Equity", money(funds.equity)],
+    ["Available", money(funds.available)],
     ["Gross exposure", money(account.gross_exposure)],
     ["Stock delta", money(account.stock_delta)],
     ["Net DV01", money(account.net_dv01)],
-    ["Repo borrowed", money(account.repo_borrowed)],
-    ["Repo lent", money(account.repo_lent)],
   ];
 
   return (
@@ -79,6 +80,13 @@ export function App() {
 
       {!connected && <p className="banner" role="alert">Connection lost. Prices are out of date. Reconnecting…</p>}
       {stopped && <p className="banner" role="alert">Trading is stopped. Working orders, algorithms and position stops were cancelled, and new orders are blocked.</p>}
+      {funds.margin_call && (
+        <p className="banner" role="alert">
+          Margin call: equity is {money(funds.equity)}, but these positions need {money(funds.maintenance)}.
+          Close some, or pay in cash. You can still close positions, but not open more. Mango does not
+          close them for you.
+        </p>
+      )}
       {error && (
         <p className="banner" role="alert">
           {error} <button className="action" onClick={() => setError(undefined)}>Dismiss</button>
@@ -88,9 +96,10 @@ export function App() {
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
           selected={instrument.symbol}
-          position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} alerts={snapshot.alerts} onPick={choose} />
+          position={position} alerts={snapshot.alerts} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs}
+          held={Number(position?.quantity ?? 0)} available={Number(funds.available)}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
           onTicket={(symbol, side, size) => {

@@ -71,7 +71,7 @@ def test_bond_amended_by_yield(desk):
 def test_until_confirmed_both_versions_count_towards_risk(desk, order):
     desk.venues["EQUITY"].amend = lambda order: None  # slow to answer
     amend(desk, order, quantity=300)
-    assert desk.engine._worst_case_positions()["AAPL"] == 300
+    assert desk.engine._reach()["AAPL"].most == 300
     with pytest.raises(AmendRefused, match="already being changed"):
         amend(desk, order, quantity=400)
     assert order.amendment.quantity == 300

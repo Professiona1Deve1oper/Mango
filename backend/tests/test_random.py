@@ -79,7 +79,10 @@ def test_random_trading(seed, tmp_path, monkeypatch):
             simulation = Simulation(seed, Store(tmp_path / "x.db"))
             assert books(simulation) == before
 
-        snapshot_json.dump_json(simulation.snapshot())  # what the screen is sent
+        snapshot = simulation.snapshot()
+        snapshot_json.dump_json(snapshot)  # what the screen is sent
+        funds = snapshot.funds
+        assert funds.equity == pytest.approx(funds.paid_in + snapshot.account.net_pnl)
         orders = simulation.engine.orders.values()
         assert all(0 <= o.filled_quantity <= o.quantity for o in orders)
         working = {o.id for o in simulation.engine.open_orders()}

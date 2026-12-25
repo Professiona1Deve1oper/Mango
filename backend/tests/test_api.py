@@ -1,4 +1,5 @@
 import csv
+from decimal import Decimal as D
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -77,6 +78,21 @@ def test_basket(client):
     again = client.post("/api/basket", json=basket).json()
     assert [o["id"] for o in again] == [o["id"] for o in sent]
     assert client.post("/api/basket", json=[basket[0]] * 2).status_code == 422
+
+
+def test_deposits_and_withdrawals(client):
+    def send(amount):
+        return client.post("/api/transfers", json={"amount": amount})
+
+    before = D(client.get("/api/snapshot").json()["funds"]["cash"])
+    assert send("250.50").status_code == 200
+    assert send("-100").status_code == 200
+    snapshot = client.get("/api/snapshot").json()
+    assert D(snapshot["funds"]["cash"]) == before + D("150.50")
+    assert [D(t["amount"]) for t in snapshot["transfers"][:2]] == [-100, D("250.50")]
+    assert send("-99999999").status_code == 409
+    for bad in ("0", "1.001", "NaN", "lots"):
+        assert send(bad).status_code == 422
 
 
 def test_other_websites_are_refused(client):

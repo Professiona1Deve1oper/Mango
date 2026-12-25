@@ -1,0 +1,140 @@
+"""How much equity each position ties up.
+
+Initial margin is needed to open a position, and maintenance margin to keep it.
+The rates are close to common US ones, but simplified: a real broker or exchange
+sets its own and changes them often. Each position stands alone, so a hedge does
+not lower the total.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+
+from . import dates
+from .analytics import Analytics
+from .domain import ZERO, AssetClass, Instrument, Quote
+
+
+def _pct(value: str) -> Decimal:
+    return Decimal(value) / 100
+
+
+@dataclass(frozen=True)
+class Requirement:
+    initial: Decimal = ZERO
+    maintenance: Decimal = ZERO
+
+
+# Shares of the position's full value: (initial, maintenance).
+STOCK_LONG = _pct("50"), _pct("25")
+STOCK_SHORT = _pct("50"), _pct("30")
+FX = _pct("3"), _pct("2")
+FUTURES = {
+    "ES": (_pct("8"), _pct("7.2")),
+    "CL": (_pct("10"), _pct("9")),
+    "ZN": (_pct("2"), _pct("1.8")),
+    "10Y": (_pct("10"), _pct("9")),
+}
+# Maintenance for Treasuries with up to this many years left.
+BONDS = ((1, _pct("1")), (3, _pct("2")), (5, _pct("3")), (10, _pct("4")), (20, _pct("5")))
+LONGEST_BONDS = _pct("6")
+BOND_INITIAL = Decimal("1.25")  # times maintenance
+
+# A short option needs 20% of the underlying, less what it is out of the money,
+# and never under 10%.
+OPTION_SHORT = _pct("20")
+OPTION_SHORT_LEAST = _pct("10")
+
+
+def _rates(i: Instrument, is_long: bool) -> tuple[Decimal, Decimal]:
+    match i.asset_class:
+        case AssetClass.EQUITY:
+            return STOCK_LONG if is_long else STOCK_SHORT
+        case AssetClass.FX:
+            return FX
+        case AssetClass.FUTURE | AssetClass.YIELD:
+            return next(rates for root, rates in FUTURES.items() if i.symbol.startswith(root))
+        case AssetClass.REPO:
+            # How much more the collateral is worth than the cash.
+            haircut = i.haircut_pct / 100
+            return haircut / (1 - haircut), haircut / (1 - haircut)
+        case AssetClass.BOND:
+            years = (i.maturity - dates.trade_date()).days / 365.25
+            rate = next((rate for limit, rate in BONDS if years <= limit), LONGEST_BONDS)
+            return rate * BOND_INITIAL, rate
+    raise ValueError(f"No margin rate for {i.symbol}")
+
+
+def requirement(
+    i: Instrument,
+    quantity: Decimal,
+    quotes: Mapping[str, Quote],
+    analytics: Mapping[str, Analytics],
+) -> Requirement:
+    """In USD, for a position of `quantity`, negative when short."""
+    if not quantity:
+        return Requirement()
+    size = abs(quantity)
+    if i.asset_class is AssetClass.OPTION:
+        if quantity > 0:
+            # Paid for in full. The most it can lose is what it is worth now.
+            needed = quotes[i.symbol].mid
+        else:
+            spot = quotes[i.underlying].mid
+            is_call = i.right == "C"
+            out_of_the_money = max(i.strike - spot if is_call else spot - i.strike, ZERO)
+            needed = max(
+                spot * OPTION_SHORT - out_of_the_money,
+                (spot if is_call else i.strike) * OPTION_SHORT_LEAST,
+            )
+        needed *= size * i.multiplier
+        return Requirement(needed, needed)
+    value = size * analytics[i.symbol].exposure
+    initial, maintenance = _rates(i, quantity > 0)
+    return Requirement(value * initial, value * maintenance)
+
+
+@dataclass(frozen=True)
+class ProductFunds:
+    """In USD. Cash and value add up to the product's net P&L."""
+
+    cash: Decimal = ZERO  # what trading it has added to the cash balance
+    value: Decimal = ZERO  # what the positions would fetch, less what they owe
+    initial: Decimal = ZERO  # counting working orders as filled
+    maintenance: Decimal = ZERO
+
+    def __add__(self, other: "ProductFunds") -> "ProductFunds":
+        return ProductFunds(
+            self.cash + other.cash,
+            self.value + other.value,
+            self.initial + other.initial,
+            self.maintenance + other.maintenance,
+        )
+
+
+@dataclass(frozen=True)
+class Funds:
+    paid_in: Decimal  # deposits less withdrawals
+    cash: Decimal  # negative when borrowed from the broker
+    equity: Decimal  # cash plus the value of everything held
+    initial: Decimal
+    maintenance: Decimal
+    available: Decimal  # equity free for new positions, or to withdraw
+    margin_call: bool
+    by_asset: dict[AssetClass, ProductFunds]
+
+
+def funds(paid_in: Decimal, by_asset: dict[AssetClass, ProductFunds]) -> Funds:
+    total = sum(by_asset.values(), ProductFunds())
+    cash = paid_in + total.cash
+    equity = cash + total.value
+    return Funds(
+        paid_in=paid_in,
+        cash=cash,
+        equity=equity,
+        initial=total.initial,
+        maintenance=total.maintenance,
+        available=max(equity - total.initial, ZERO),
+        margin_call=equity < total.maintenance,
+        by_asset=by_asset,
+    )

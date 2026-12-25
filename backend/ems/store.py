@@ -10,14 +10,14 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from .domain import Fill, Instrument, Order, OrderRequest, Settlement
+from .domain import Fill, Instrument, Order, OrderRequest, Settlement, Transfer
 
-Entry = Fill | Settlement
+Entry = Fill | Settlement | Transfer
 
 _order = TypeAdapter(Order)
 _instrument = TypeAdapter(Instrument)
-_ledger_types = {"fill": TypeAdapter(Fill), "settlement": TypeAdapter(Settlement)}
-_ledger_kinds = {Fill: "fill", Settlement: "settlement"}
+_ledger_kinds = {Fill: "fill", Settlement: "settlement", Transfer: "transfer"}
+_ledger_types = {kind: TypeAdapter(type) for type, kind in _ledger_kinds.items()}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruments (symbol TEXT PRIMARY KEY, body TEXT NOT NULL);

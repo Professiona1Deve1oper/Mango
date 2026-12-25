@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from . import analytics as an
-from . import dates, risk, stress
+from . import dates, margin, risk, stress
 from .domain import (
     ZERO,
     AmendRequest,
@@ -33,6 +33,7 @@ from .domain import (
     SettlementKind,
     Side,
     Terms,
+    Transfer,
     now,
 )
 from .positions import Position
@@ -42,6 +43,7 @@ from .venues import Venue
 log = logging.getLogger(__name__)
 
 NO_STOPS = (AssetClass.BOND, AssetClass.REPO)
+STARTING_CASH = Decimal(10_000_000)
 
 
 class UnknownOrder(Exception):
@@ -49,6 +51,10 @@ class UnknownOrder(Exception):
 
 
 class DuplicateOrder(Exception):
+    pass
+
+
+class TransferRefused(Exception):
     pass
 
 
@@ -111,6 +117,7 @@ class Engine:
         self._open: dict[str, Order] = {}  # those still working, for speed
         self.fills: list[Fill] = []
         self.settlements: list[Settlement] = []
+        self.transfers: list[Transfer] = []
         self.positions: dict[str, Position] = {}
         saved_date = self.store.get("trade_date")
         # The day positions were last rolled to.
@@ -131,6 +138,8 @@ class Engine:
         for entry in self.store.ledger():
             self._book(entry)
         self._ids = itertools.count(len(self.orders) + 1)
+        if not self.transfers:  # new, or saved before cash was tracked
+            self.transfer(STARTING_CASH)
         self._venues_by_name: dict[str, Venue] = {}
         for venue in venues.values():
             self.add_venue(venue)
@@ -178,13 +187,16 @@ class Engine:
                 ledger=entries,
                 instruments=[
                     i for x in (*orders.values(), *entries)
-                    if (i := self.instruments.get(x.symbol))
+                    if not isinstance(x, Transfer) and (i := self.instruments.get(x.symbol))
                 ],
                 settings=settings,
             )
 
     def _book(self, entry: Entry) -> None:
-        """Apply a ledger entry to positions. Also replays the ledger at startup."""
+        """Apply a ledger entry. Also replays the ledger at startup."""
+        if isinstance(entry, Transfer):
+            self.transfers.append(entry)
+            return
         position = self.positions.setdefault(
             entry.symbol, Position(self.instruments[entry.symbol])
         )
@@ -235,14 +247,14 @@ class Engine:
 
         order = self._make_order(request, f"O{next(self._ids):06d}", algo_id)
         order.venue = venue or order.venue
-        before = self._worst_case_positions()
+        before = self._reach()
         self._requests[request.client_order_id] = (request, order)
         self.orders[order.id] = order
         if quote := self.quotes.get(order.symbol):
             order.arrival_price = quote.mid
         self._record(order, OrderStatus.PENDING_NEW, "Received")
 
-        if reason := self._check(order, before, self._worst_case_positions()):
+        if reason := self._check(order, before, self._reach()):
             with self._saving():
                 self._reject(order, reason)
             return order
@@ -261,10 +273,19 @@ class Engine:
 
     def why_not(self, request: OrderRequest) -> str | None:
         """Why an order would be rejected right now, without sending it."""
-        order = self._make_order(request, "", None)
-        return self._check(
-            order, self._worst_case_positions(), self._worst_case_positions(also=order)
-        )
+        return self.why_not_each([request])[0]
+
+    def why_not_each(self, requests: Iterable[OrderRequest]) -> list[str | None]:
+        """The same for several orders sent in turn, each on top of those before it."""
+        reasons = []
+        passed: list[Order] = []
+        for request in requests:
+            order = self._make_order(request, "", None)
+            reason = self._check(order, self._reach(passed), self._reach([*passed, order]))
+            reasons.append(reason)
+            if reason is None:
+                passed.append(order)
+        return reasons
 
     def _make_order(self, request: OrderRequest, id: str, algo_id: str | None) -> Order:
         instrument = self.instruments.get(request.symbol)
@@ -304,7 +325,7 @@ class Engine:
         if order is None:
             raise UnknownOrder(order_id)
         with self._saving():
-            before = self._worst_case_positions()
+            before = self._reach()
             reason = self._prepare_amendment(order, request, before)
             if reason:
                 if order.status.is_open:
@@ -322,7 +343,7 @@ class Engine:
         return order
 
     def _prepare_amendment(
-        self, order: Order, request: AmendRequest, before: risk.WorstCase
+        self, order: Order, request: AmendRequest, before: Mapping[str, risk.Reach]
     ) -> str | None:
         """Set `order.amendment`, or say why it is not allowed."""
         if not order.status.is_open:
@@ -362,7 +383,7 @@ class Engine:
         order.amendment = terms
         # Only making the order smaller can always go through.
         if proposed.quantity > order.quantity or proposed.limit_price != order.limit_price:
-            if reason := self._check_risk(proposed, before, self._worst_case_positions()):
+            if reason := self._check_risk(proposed, before, self._reach()):
                 order.amendment = None
                 return reason
         return None
@@ -384,7 +405,7 @@ class Engine:
         self.limits = limits
 
     def risk_usage(self) -> risk.Usage:
-        return risk.usage(self._worst_case_positions(), self.analytics, self.instruments)
+        return risk.usage(risk.largest(self._reach()), self.analytics, self.instruments)
 
     def max_order_quantity(self, symbol: str) -> Decimal:
         """The most one order may be for under the order value limit, at least one lot."""
@@ -403,17 +424,42 @@ class Engine:
         return list(self._open.values())
 
     def _check(
-        self, order: Order, before: risk.WorstCase, after: risk.WorstCase
+        self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
         return self._validate(order) or self._check_risk(order, before, after)
 
     def _check_risk(
-        self, order: Order, before: risk.WorstCase, after: risk.WorstCase
+        self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
         return risk.check(
             order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
-            self.instruments, before, after,
-        )  # fmt: skip
+            self.instruments, risk.largest(before), risk.largest(after),
+        ) or self._check_margin(before, after)  # fmt: skip
+
+    def _check_margin(
+        self, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
+    ) -> str | None:
+        used = sum((self._initial_margin(s, r) for s, r in before.items()), ZERO)
+        needed = sum((self._initial_margin(s, r) for s, r in after.items()), ZERO)
+        if needed <= used:
+            return None  # closing is always allowed, however little is left
+        equity = self.funds().equity
+        if needed <= equity:
+            return None
+        return (
+            f"Needs ${needed - used:,.0f} of margin, "
+            f"but only ${max(equity - used, ZERO):,.0f} is available"
+        )
+
+    def _initial_margin(self, symbol: str, reach: risk.Reach) -> Decimal:
+        return max(
+            self._margin(symbol, reach.least).initial, self._margin(symbol, reach.most).initial
+        )
+
+    def _margin(self, symbol: str, quantity: Decimal) -> margin.Requirement:
+        return margin.requirement(
+            self.instruments[symbol], quantity, self.quotes, self.analytics
+        )
 
     def _validate(self, order: Order) -> str | None:
         """Fill in a limit price given as a yield, and check the order's terms."""
@@ -454,21 +500,58 @@ class Engine:
             return "This repo has already started"
         return None
 
-    def _worst_case_positions(self, also: Order | None = None) -> dict[str, Decimal]:
-        """The larger of each instrument's long and short, if open orders (and
-        `also`, an order not yet entered) filled."""
-        longs = {s: p.quantity for s, p in self.positions.items()}
-        shorts = {s: -p.quantity for s, p in self.positions.items()}
-        for order in (*self.open_orders(), *([also] if also else [])):
-            side = longs if order.side.sign > 0 else shorts
+    def _reach(self, also: Iterable[Order] = ()) -> dict[str, risk.Reach]:
+        """How far each position could go if open orders, and `also`, orders not
+        yet entered, filled."""
+        most = {s: p.quantity for s, p in self.positions.items()}
+        least = dict(most)
+        for order in (*self.open_orders(), *also):
+            side = most if order.side.sign > 0 else least
             # Until an amendment is confirmed, either version could fill.
             quantity = max(order.quantity, order.amendment.quantity if order.amendment else ZERO)
             could_fill = max(quantity - order.filled_quantity, ZERO)
-            side[order.symbol] = side.get(order.symbol, ZERO) + could_fill
-        worst = {
-            s: max(longs.get(s, ZERO), shorts.get(s, ZERO)) for s in longs.keys() | shorts.keys()
+            side[order.symbol] = side.get(order.symbol, ZERO) + could_fill * order.side.sign
+        return {
+            s: risk.Reach(least.get(s, ZERO), most.get(s, ZERO)) for s in least.keys() | most.keys()
         }
-        return {s: quantity for s, quantity in worst.items() if quantity}
+
+    # --- Cash ---
+
+    def unit_margin(self, symbol: str, direction: int) -> Decimal | None:
+        """Initial margin for one unit, or None without a price."""
+        if symbol not in self.analytics:
+            return None
+        return self._margin(symbol, Decimal(direction)).initial
+
+    def transfer(self, amount: Decimal) -> Transfer:
+        """Pay cash in, or take it out if negative."""
+        if amount < 0 and -amount > (available := self.funds().available):
+            raise TransferRefused(f"Only ${available:,.2f} is available to withdraw")
+        entry = Transfer(amount, dates.trade_date())
+        with self._saving():
+            self._post(entry)
+        return entry
+
+    def funds(self) -> margin.Funds:
+        by_asset: dict[AssetClass, margin.ProductFunds] = {}
+
+        def add(symbol: str, **amounts: Decimal) -> None:
+            asset = self.instruments[symbol].asset_class
+            so_far = by_asset.get(asset, margin.ProductFunds())
+            by_asset[asset] = so_far + margin.ProductFunds(**amounts)
+
+        for symbol, p in self.positions.items():
+            fx = an.usd_rate(p.instrument.currency, self.quotes)
+            mark = self.quotes[symbol].mid if p.quantity else None
+            add(
+                symbol,
+                cash=p.cash(mark) * fx,
+                value=p.value(mark) * fx,
+                maintenance=self._margin(symbol, p.quantity).maintenance,
+            )
+        for symbol, reach in self._reach().items():
+            add(symbol, initial=self._initial_margin(symbol, reach))
+        return margin.funds(sum((t.amount for t in self.transfers), ZERO), by_asset)
 
     # --- The calendar ---
 

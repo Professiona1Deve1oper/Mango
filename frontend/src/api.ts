@@ -46,6 +46,9 @@ export interface MarketRow {
     vega: number | null;
     theta: number | null;
   } | null;
+  /** Initial margin per unit in USD. */
+  margin_long: Decimal | null;
+  margin_short: Decimal | null;
 }
 
 export interface Order {
@@ -217,6 +220,31 @@ export interface Rfq {
   quotes: { dealer: string; price: Decimal; expires_at: string }[];
 }
 
+export interface ProductFunds {
+  cash: Decimal;
+  value: Decimal;
+  initial: Decimal;
+  maintenance: Decimal;
+}
+
+export interface Funds {
+  paid_in: Decimal;
+  cash: Decimal;
+  equity: Decimal;
+  initial: Decimal;
+  maintenance: Decimal;
+  available: Decimal;
+  margin_call: boolean;
+  by_asset: Partial<Record<AssetClass, ProductFunds>>;
+}
+
+export interface Transfer {
+  /** Negative for a withdrawal. */
+  amount: Decimal;
+  trade_date: string;
+  ts: string;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -234,6 +262,8 @@ export interface Snapshot {
     repo_borrowed: Decimal;
     repo_lent: Decimal;
   };
+  funds: Funds;
+  transfers: Transfer[];
   settlements: Settlement[];
   algos: AlgoView[];
   alerts: Alert[];

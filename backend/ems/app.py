@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from . import dates
 from .alerts import Alert, AlertBook, AlertRefused, AlertRequest
@@ -31,10 +31,29 @@ from .algos import (
     UnknownAlgo,
 )
 from .analytics import Analytics
-from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
-from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
+from .domain import (
+    AmendRequest,
+    AssetClass,
+    Fill,
+    Instrument,
+    Order,
+    OrderRequest,
+    Quote,
+    Settlement,
+    Transfer,
+)
+from .engine import (
+    Account,
+    AmendRefused,
+    DuplicateOrder,
+    Engine,
+    PositionView,
+    TransferRefused,
+    UnknownOrder,
+)
 from .instruments import build_catalog
 from .local_only import LocalOnly
+from .margin import Funds
 from .market_data import SimulatedMarket
 from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
@@ -67,6 +86,9 @@ class MarketRow:
     opening_mid: Decimal
     listed: bool  # false for something held from an earlier day
     analytics: Analytics | None
+    # Initial margin per unit, in USD, to go long and to go short.
+    margin_long: Decimal | None
+    margin_short: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -88,6 +110,8 @@ class Snapshot:
     fills: list[Fill]
     positions: list[PositionView]
     account: Account
+    funds: Funds
+    transfers: list[Transfer]
     settlements: list[Settlement]
     algos: list[AlgoView]
     alerts: list[Alert]
@@ -105,6 +129,19 @@ Basket = Annotated[list[OrderRequest], Field(min_length=1, max_length=500)]
 
 class AcceptQuote(BaseModel):
     dealer: str
+
+
+class TransferRequest(BaseModel):
+    """In USD, negative to withdraw."""
+
+    amount: Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
+
+    @field_validator("amount")
+    @classmethod
+    def _not_zero(cls, amount: Decimal) -> Decimal:
+        if not amount:
+            raise ValueError("Give an amount")
+        return amount
 
 
 class KillSwitch(BaseModel):
@@ -244,13 +281,18 @@ class Simulation:
         account = e.account(views)
         return Snapshot(
             market=[
-                MarketRow(q, e.opening_mids[s], s in self.listed, e.analytics.get(s))
+                MarketRow(
+                    q, e.opening_mids[s], s in self.listed, e.analytics.get(s),
+                    e.unit_margin(s, 1), e.unit_margin(s, -1),
+                )  # fmt: skip
                 for s, q in e.quotes.items()
             ],
             orders=[o for o in reversed(orders) if o.id in recent or o.status.is_open],
             fills=e.fills[: -HISTORY - 1 : -1],
             positions=views,
             account=account,
+            funds=e.funds(),
+            transfers=e.transfers[: -HISTORY - 1 : -1],
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views(HISTORY),
             alerts=self.alerts.alerts[::-1],
@@ -338,8 +380,8 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
 
     @app.post("/api/basket/check")
     async def check_basket(requests: Basket) -> list[str | None]:
-        """Why each order would be rejected, or null. Each is checked on its own."""
-        return [engine.why_not(r) for r in requests]
+        """Why each order would be rejected, or null, if they are sent in this order."""
+        return engine.why_not_each(requests)
 
     @app.post("/api/basket")
     async def send_basket(requests: Basket) -> list[Order]:
@@ -442,6 +484,15 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
     async def remove_alert(alert_id: int) -> None:
         simulation.alerts.remove(alert_id)
         await publish()
+
+    @app.post("/api/transfers")
+    async def transfer(request: TransferRequest) -> Transfer:
+        try:
+            entry = engine.transfer(request.amount)
+        except TransferRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        await publish()
+        return entry
 
     @app.put("/api/risk-limits", status_code=204)
     async def risk_limits(limits: RiskLimits) -> None:

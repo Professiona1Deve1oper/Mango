@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Alerts } from "./Alerts";
 import { Basket } from "./Basket";
+import { Funds } from "./Funds";
 import { Products } from "./Products";
 import { Risk } from "./Risk";
 import { Stress } from "./Stress";
@@ -30,7 +31,7 @@ const STATUS: Record<Order["status"], string> = {
 };
 const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products" | "funds";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -54,8 +55,9 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
 
   const tabs: [Tab, string][] = [
     ["positions", "Positions"],
-    ["orders", working ? `Orders (${working} working)` : "Orders"],
-    ["algos", running ? `Algorithms (${running} running)` : "Algorithms"],
+    ["funds", "Cash and margin"],
+    ["orders", working ? `Orders (${working})` : "Orders"],
+    ["algos", running ? `Algorithms (${running})` : "Algorithms"],
     ["basket", "Basket"],
     ["fills", "Fills"],
     ["events", "Expiries and coupons"],
@@ -67,15 +69,17 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
   ];
   return (
     <section className="panel blotter">
-      <nav className="tabs" aria-label="Blotter">
-        {tabs.map(([id, label]) => (
-          <button key={id} aria-current={id === tab} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
+      <div className="tabrow">
+        <nav className="tabs" aria-label="Blotter">
+          {tabs.map(([id, label]) => (
+            <button key={id} aria-current={id === tab} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </nav>
         {((tab === "orders" && working > 0) || (tab === "algos" && running > 0)) && (
-          <button className="action" onClick={() => run("/api/cancel-all")}>
-            Cancel everything working
+          <button className="action" title="Cancels every working order and algorithm" onClick={() => run("/api/cancel-all")}>
+            Cancel all
           </button>
         )}
         {(EXPORTED as string[]).includes(tab) && (
@@ -83,7 +87,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
             Download CSV
           </a>
         )}
-      </nav>
+      </div>
       <div className="scroll">
         {tab === "positions" && <Hedges snapshot={snapshot} instruments={instruments} onTicket={onTicket} />}
         {tab === "positions" && (
@@ -103,6 +107,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
         {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
         {tab === "products" && <Products positions={snapshot.positions} instruments={instruments} />}
+        {tab === "funds" && <Funds snapshot={snapshot} />}
         {tab === "days" && <Days rows={snapshot.days} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>

@@ -63,6 +63,22 @@ WorstCase = Mapping[str, Decimal]
 
 
 @dataclass(frozen=True)
+class Reach:
+    """How far a position could go each way if its open orders filled.
+
+    Signed, so a short position with nothing being bought has a negative `most`.
+    """
+
+    least: Decimal
+    most: Decimal
+
+
+def largest(reach: Mapping[str, Reach]) -> dict[str, Decimal]:
+    sizes = {s: max(r.most, -r.least) for s, r in reach.items()}
+    return {s: size for s, size in sizes.items() if size}
+
+
+@dataclass(frozen=True)
 class AssetUsage:
     """The largest position in an asset class, counting open orders."""
 

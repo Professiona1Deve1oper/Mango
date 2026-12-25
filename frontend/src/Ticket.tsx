@@ -37,11 +37,15 @@ interface Props {
   initialQuantity?: string;
   focus?: boolean;
   rfqs: Rfq[];
+  /** The position now, negative when short. */
+  held: number;
+  /** Equity free for new positions, in USD. */
+  available: number;
   disabled: string | undefined;
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, held, available, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
   const [type, setType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
@@ -75,6 +79,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const canStop = i.asset_class !== "BOND" && !isRepo;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
+  const marginFor = (n: number) => Math.abs(n) * Number((n > 0 ? row.margin_long : row.margin_short) ?? 0);
+  const margin = marginFor(held + Number(quantity) * (side === "BUY" ? 1 : -1)) - marginFor(held);
   const value = Number(quantity) * Number(row.analytics?.exposure ?? 0);
 
   function prefill(nextType: OrderType, nextByYield: boolean) {
@@ -300,6 +306,10 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             )}
           </>
         )}
+        <dt>{margin < 0 ? "Margin released" : "Margin needed"}</dt>
+        <dd className={margin > available ? "loss" : undefined}>{money(Math.abs(margin))}</dd>
+        <dt>Available</dt>
+        <dd>{money(available)}</dd>
       </dl>
 
       <button className={`submit ${side.toLowerCase()}`} disabled={busy || !!disabled}>

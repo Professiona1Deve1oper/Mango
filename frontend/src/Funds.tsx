@@ -1,0 +1,111 @@
+import { type FormEvent, useState } from "react";
+import { post, type Snapshot, type Transfer } from "./api";
+import { day, money, time } from "./format";
+import { TABS } from "./Market";
+
+/** The cash balance, what it is tied up in, and money paid in and out. */
+export function Funds({ snapshot }: { snapshot: Snapshot }) {
+  const { funds, account, transfers } = snapshot;
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function move(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const out = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "out";
+    setBusy(true);
+    setError(undefined);
+    try {
+      await post<Transfer>("/api/transfers", { amount: out ? `-${amount}` : amount });
+      setAmount("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const summary: [string, string, string][] = [
+    ["Cash", funds.cash, "Negative when you have borrowed from the broker"],
+    ["Equity", funds.equity, "Cash plus the value of everything you hold"],
+    ["Margin to open", funds.initial, "Set aside for positions and working orders"],
+    ["Margin to hold", funds.maintenance, "Equity below this is a margin call"],
+    ["Available", funds.available, "Free for new positions, or to withdraw"],
+    ["Repo borrowed", account.repo_borrowed, "Included in cash"],
+    ["Repo lent", account.repo_lent, "Already taken out of cash"],
+  ];
+
+  return (
+    <div className="funds">
+      <dl>
+        {summary.map(([label, value, help]) => (
+          <div key={label} title={help}>
+            <dt>{label}</dt>
+            <dd className={Number(value) < 0 ? "loss" : undefined}>{money(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      <form onSubmit={move}>
+        <label>
+          Amount in USD{" "}
+          <input type="number" required min="0.01" step="0.01" value={amount}
+            onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <button className="action" value="in" disabled={busy}>Deposit</button>
+        <button className="action" value="out" disabled={busy}>Withdraw</button>
+        {error && <span role="alert" className="loss">{error}</span>}
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th className="text">Where it is</th><th>Effect on cash</th><th>Value held</th>
+            <th>Margin to open</th><th>Margin to hold</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="text"><strong>Paid in</strong></td>
+            <td>{money(funds.paid_in)}</td><td /><td /><td />
+          </tr>
+          {TABS.map(({ id, label }) => {
+            const product = funds.by_asset[id];
+            return product && (
+              <tr key={id}>
+                <td className="text"><strong>{label}</strong></td>
+                <td>{money(product.cash)}</td>
+                <td>{money(product.value)}</td>
+                <td>{money(product.initial)}</td>
+                <td>{money(product.maintenance)}</td>
+              </tr>
+            );
+          })}
+          <tr>
+            <td className="text"><strong>Total</strong></td>
+            <td><strong>{money(funds.cash)}</strong></td>
+            <td><strong>{money(Number(funds.equity) - Number(funds.cash))}</strong></td>
+            <td><strong>{money(funds.initial)}</strong></td>
+            <td><strong>{money(funds.maintenance)}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="note">
+        Trades count on the day they are made. Margin rates are typical ones, not your broker’s, and
+        hedges do not lower them. No interest is charged or paid on the cash balance.
+      </p>
+      <table>
+        <thead>
+          <tr><th className="text">Paid in and out</th><th className="text">Time</th><th>Amount</th></tr>
+        </thead>
+        <tbody>
+          {transfers.map((t) => (
+            <tr key={t.ts}>
+              <td className="text">{Number(t.amount) > 0 ? "Deposit" : "Withdrawal"}</td>
+              <td className="text">{day(t.trade_date)}, {time(t.ts)}</td>
+              <td>{money(t.amount, 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
