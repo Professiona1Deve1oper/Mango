@@ -15,6 +15,7 @@ import {
 import { Alerts } from "./Alerts";
 import { Basket } from "./Basket";
 import { Broker } from "./Broker";
+import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
 import { Products } from "./Products";
 import { Risk } from "./Risk";
@@ -243,9 +244,7 @@ function ProtectForm({ position, instrument: i, onDone }: {
   instrument: Instrument;
   onDone: () => void;
 }) {
-  const [target, setTarget] = useState("");
-  const [stop, setStop] = useState("");
-  const [trailing, setTrailing] = useState(false);
+  const [draft, setDraft] = useExitDraft();
   const [error, setError] = useState<string>();
 
   async function submit(event: FormEvent) {
@@ -257,8 +256,7 @@ function ProtectForm({ position, instrument: i, onDone }: {
         symbol: position.symbol,
         side: Number(position.quantity) > 0 ? "SELL" : "BUY",
         quantity: position.quantity.replace("-", ""),
-        ...(target && { take_profit: target }),
-        ...(stop && { [trailing ? "trail_by" : "stop_loss"]: stop }),
+        ...exitLevels(draft),
       });
       onDone();
     } catch (e) {
@@ -269,21 +267,7 @@ function ProtectForm({ position, instrument: i, onDone }: {
   return (
     <form className="amend" onSubmit={submit}>
       <span>Close all {quantity(position.quantity.replace("-", ""))} when the price reaches</span>
-      <label>
-        Target
-        <input type="number" min="0" step="any" value={target} autoFocus
-          onChange={(e) => setTarget(e.target.value)} onBlur={() => setTarget(snapToTick(target, i.tick))} />
-      </label>
-      <label>
-        {trailing ? "Stop, this far behind the best price" : "Stop"}
-        <input type="number" min="0" step="any" value={stop}
-          onChange={(e) => setStop(e.target.value)} onBlur={() => setStop(snapToTick(stop, i.tick))} />
-      </label>
-      <label>
-        <input type="checkbox" checked={trailing}
-          onChange={(e) => { setTrailing(e.target.checked); setStop(""); }} />
-        Trailing stop
-      </label>
+      <ExitFields draft={draft} onChange={setDraft} instrument={i} autoFocus />
       <button className="action">Protect position</button>
       <button type="button" className="action" onClick={onDone}>Not now</button>
       {error && <span role="alert" className="loss">{error}</span>}
@@ -407,11 +391,11 @@ function Algos({ rows, instruments, onCancel }: {
       </thead>
       <tbody>
         {rows.map((view) => {
-          const { algo, ends_at, filled_quantity, average_price, child_orders, cost_usd } = view;
+          const { algo, quantity: total, ends_at, filled_quantity, average_price, child_orders, cost_usd } = view;
           const r = algo.request;
           const i = instruments.get(r.symbol);
           if (!i) return null;
-          const done = Number(filled_quantity) / Number(r.quantity);
+          const done = Number(filled_quantity) / Number(total);
           return (
             <tr key={algo.id}>
               <td className="text">{algo.id}</td>
@@ -424,7 +408,7 @@ function Algos({ rows, instruments, onCancel }: {
                 {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
               </td>
-              <td>{quantity(r.quantity)}</td>
+              <td>{quantity(total)}</td>
               <td className="text">
                 <progress value={done} aria-label="Filled" /> {number(done * 100)}%
               </td>

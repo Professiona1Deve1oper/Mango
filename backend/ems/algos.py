@@ -17,7 +17,18 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, TypeAdapter, model_validator
 
-from .domain import ZERO, Amount, Order, OrderRequest, OrderType, Side, TimeInForce, now
+from .domain import (
+    ZERO,
+    Amount,
+    AssetClass,
+    ExitLevels,
+    Order,
+    OrderRequest,
+    OrderType,
+    Side,
+    TimeInForce,
+    now,
+)
 from .engine import DuplicateOrder, Engine
 
 log = logging.getLogger(__name__)
@@ -49,8 +60,7 @@ class AlgoRequest(BaseModel):
     slices: Annotated[int, Field(ge=2, le=500)] | None = None
     # Iceberg
     display_quantity: Amount | None = None
-    # Exit: a target, a stop or both. The stop is a fixed price, or follows the
-    # best price seen at a set distance.
+    # Exit, as in ExitLevels
     take_profit: Amount | None = None
     stop_loss: Amount | None = None
     trail_by: Amount | None = None
@@ -61,10 +71,9 @@ class AlgoRequest(BaseModel):
             if self.minutes is None or self.slices is None:
                 raise ValueError("TWAP needs a duration and a number of slices")
         elif self.strategy is Strategy.EXIT:
-            if not (self.take_profit or self.stop_loss or self.trail_by):
-                raise ValueError("Give a profit target, a stop or both")
-            if self.stop_loss and self.trail_by:
-                raise ValueError("Give a fixed stop or a trailing one, not both")
+            ExitLevels(
+                take_profit=self.take_profit, stop_loss=self.stop_loss, trail_by=self.trail_by
+            )
             if self.limit_price:
                 raise ValueError("An exit takes a profit target, not a limit price")
         elif self.limit_price is None or self.display_quantity is None:
@@ -85,6 +94,7 @@ class Algo:
     # Exits only
     best_price: Decimal | None = None  # most favourable price since the start
     triggered: bool = False  # the stop was reached
+    entry_id: str | None = None  # the order whose fills it protects, if it came with one
 
     @property
     def stop_price(self) -> Decimal | None:
@@ -102,6 +112,7 @@ class Algo:
 @dataclass(frozen=True)
 class AlgoView:
     algo: Algo
+    quantity: Decimal  # what it has to fill
     ends_at: datetime | None
     filled_quantity: Decimal
     average_price: Decimal | None
@@ -136,6 +147,11 @@ class AlgoManager:
         self._ids = itertools.count(len(self._algos) + 1)
         # Orders cancelled by their own algorithm, to be sent again differently.
         self._replaced: set[str] = set()
+        # Orders with an exit attached that have not filled at all yet.
+        self._entries: dict[str, Order] = {
+            o.id: o for o in engine.orders.values()
+            if engine.request_for(o).exit and self._exit_id(o) not in self._by_client_id
+        }  # fmt: skip
 
     def stop_interrupted(self) -> None:
         """After a restart, stop what was running instead of rushing to catch up.
@@ -160,15 +176,90 @@ class AlgoManager:
             reason = self._engine.why_not(self._child_request(request, request.quantity))
         if reason:
             raise AlgoRefused(reason)
+        return self._add(request)
+
+    def _add(self, request: AlgoRequest, entry_id: str | None = None) -> Algo:
         algo = Algo(
             f"A{next(self._ids):04d}",
             request,
             arrival_price=self._engine.quotes[request.symbol].mid,
+            entry_id=entry_id,
         )
         self._algos[algo.id] = self._by_client_id[request.client_order_id] = algo
         self._save(algo)
         self._work(algo, algo.created_at)
         return algo
+
+    # --- Exits attached to an order ---
+
+    @staticmethod
+    def _exit_id(entry: Order) -> str:
+        return f"exit-{entry.id}"
+
+    def enter(self, request: OrderRequest) -> Order:
+        """Send an order, along with the exit attached to it, if any."""
+        is_new = not self._engine.is_known(request.client_order_id)
+        if request.exit and is_new and (reason := self._why_not_attach(request)):
+            raise AlgoRefused(reason)
+        order = self._engine.submit(request)
+        if request.exit and is_new:
+            self._entries[order.id] = order
+            self._start_exits()
+        return order
+
+    def _why_not_attach(self, r: OrderRequest) -> str | None:
+        i, quote = self._engine.instruments.get(r.symbol), self._engine.quotes.get(r.symbol)
+        if i is None or quote is None:
+            return None  # the order itself will be rejected
+        if i.asset_class is AssetClass.REPO:
+            return "A repo cannot have a target or stop"
+        if self._has_exit(r.symbol):
+            return f"{r.symbol} already has an exit; cancel that one first"
+        levels = r.exit
+        for level in (levels.take_profit, levels.stop_loss, levels.trail_by):
+            if level is not None and level % i.tick:
+                return f"Target and stop must be multiples of {i.tick:f}"
+        sign = r.side.sign
+        entry = r.limit_price or r.stop_price or (quote.ask if sign > 0 else quote.bid)
+        if levels.take_profit and (levels.take_profit - entry) * sign <= 0:
+            return f"The target must be {'above' if sign > 0 else 'below'} {entry:f}"
+        if levels.stop_loss and (entry - levels.stop_loss) * sign <= 0:
+            return f"The stop must be {'below' if sign > 0 else 'above'} {entry:f}"
+        return None
+
+    def _start_exits(self) -> None:
+        """Protect orders from their first fill."""
+        for entry in list(self._entries.values()):
+            if entry.filled_quantity:
+                del self._entries[entry.id]
+                self._add(
+                    AlgoRequest(
+                        client_order_id=self._exit_id(entry),
+                        strategy=Strategy.EXIT,
+                        symbol=entry.symbol,
+                        side=Side.SELL if entry.side is Side.BUY else Side.BUY,
+                        quantity=entry.quantity,
+                        **self._engine.request_for(entry).exit.model_dump(),
+                    ),
+                    entry_id=entry.id,
+                )
+            elif not entry.status.is_open:
+                del self._entries[entry.id]
+
+    def _has_exit(self, symbol: str) -> bool:
+        return any(e.symbol == symbol for e in self._entries.values()) or any(
+            a.request.strategy is Strategy.EXIT and a.request.symbol == symbol
+            for a in self._running()
+        )
+
+    def _entry(self, algo: Algo) -> Order | None:
+        return self._engine.orders[algo.entry_id] if algo.entry_id else None
+
+    def _total(self, algo: Algo) -> Decimal:
+        """How much there is to fill. An attached exit follows what its order does."""
+        if entry := self._entry(algo):
+            return entry.quantity if entry.status.is_open else entry.filled_quantity
+        return algo.request.quantity
 
     def cancel(self, algo_id: str) -> Algo:
         algo = self._algos.get(algo_id)
@@ -182,6 +273,7 @@ class AlgoManager:
         self._finish_all(AlgoStatus.CANCELED, "Cancelled by user")
 
     def tick(self, at: datetime | None = None) -> None:
+        self._start_exits()
         for algo in self._running():
             try:
                 self._work(algo, at or now())
@@ -208,7 +300,7 @@ class AlgoManager:
                 else ZERO
             )
             views.append(
-                AlgoView(algo, algo.ends_at, filled, average, len(children), algo.stop_price, slippage)
+                AlgoView(algo, self._total(algo), algo.ends_at, filled, average, len(children), algo.stop_price, slippage)
             )
         return views
 
@@ -230,7 +322,7 @@ class AlgoManager:
                 self._work_exit(algo)
         if algo.status is not AlgoStatus.RUNNING or self._stop_if_blocked(algo):
             return
-        if self._filled(algo) >= algo.request.quantity:
+        if self._filled(algo) >= self._total(algo):
             self._finish(algo, AlgoStatus.COMPLETED)
         elif algo.ends_at and at >= algo.ends_at:
             left = algo.request.quantity - self._filled(algo)
@@ -291,10 +383,7 @@ class AlgoManager:
     def _why_not_exit(self, r: AlgoRequest) -> str | None:
         if r.quantity > self._closable(r):
             return "That is more than the position"
-        if any(
-            a.request.strategy is Strategy.EXIT and a.request.symbol == r.symbol
-            for a in self._running()
-        ):
+        if self._has_exit(r.symbol):
             return "This position already has an exit; cancel that one first"
         first = min(r.quantity, self._engine.max_order_quantity(r.symbol))
         if reason := self._engine.why_not(self._child_request(r, first, limit=r.take_profit)):
@@ -312,15 +401,19 @@ class AlgoManager:
         The two are never both live orders, so they cannot both fill.
         """
         r = algo.request
-        left = min(r.quantity - self._filled(algo), self._closable(r))
+        entry = self._entry(algo)
+        self._stop_opening(algo, entry)
+        left = min(self._total(algo) - self._filled(algo), self._closable(r))
         resting = next((o for o in self._children[algo.id] if o.status.is_open), None)
         if left <= 0:
+            if entry and entry.status.is_open:
+                return  # it may still fill
             # Closed by this exit, by hand or by expiry. Leave nothing behind
             # that could open a new position.
             self._finish(
                 algo,
                 AlgoStatus.COMPLETED,
-                None if self._filled(algo) >= r.quantity else "The position was already closed",
+                None if self._filled(algo) >= self._total(algo) else "The position was already closed",
             )
             return
 
@@ -334,6 +427,7 @@ class AlgoManager:
         if not algo.triggered and stop is not None and (touch - stop) * r.side.sign >= 0:
             algo.triggered = True
             self._save(algo)
+            self._stop_opening(algo, entry)
 
         wanted = min(left, self._engine.max_order_quantity(r.symbol))
         if resting and (algo.triggered or resting.remaining != wanted):
@@ -341,7 +435,7 @@ class AlgoManager:
             self._engine.cancel(resting.id)
             if resting.status.is_open:
                 return  # wait until the venue confirms
-            left = min(r.quantity - self._filled(algo), self._closable(r))
+            left = min(self._total(algo) - self._filled(algo), self._closable(r))
             wanted = min(left, wanted)
             resting = None
         if resting or wanted <= 0:
@@ -350,6 +444,11 @@ class AlgoManager:
             self._send(algo, wanted, TimeInForce.IOC)
         elif r.take_profit:
             self._send(algo, wanted, TimeInForce.GTC, limit=r.take_profit)
+
+    def _stop_opening(self, algo: Algo, entry: Order | None) -> None:
+        """Once closing has begun, cancel what is left of the order that opened it."""
+        if entry and entry.status.is_open and (algo.triggered or self._filled(algo)):
+            self._engine.cancel(entry.id, f"{algo.id} is closing the position")
 
     def _send(
         self, algo: Algo, quantity: Decimal, tif: TimeInForce, limit: Decimal | None = None

@@ -130,6 +130,23 @@ Amount = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=10)]
 Yield = Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)]
 
 
+class ExitLevels(BaseModel):
+    """Where to close a position: a target, a stop or both. The stop is a fixed
+    price, or follows the best price seen at a set distance."""
+
+    take_profit: Amount | None = None
+    stop_loss: Amount | None = None
+    trail_by: Amount | None = None
+
+    @model_validator(mode="after")
+    def _levels_make_sense(self) -> Self:
+        if not (self.take_profit or self.stop_loss or self.trail_by):
+            raise ValueError("Give a profit target, a stop or both")
+        if self.stop_loss and self.trail_by:
+            raise ValueError("Give a fixed stop or a trailing one, not both")
+        return self
+
+
 class OrderRequest(BaseModel):
     client_order_id: str = Field(min_length=1, max_length=64)
     symbol: str
@@ -141,6 +158,8 @@ class OrderRequest(BaseModel):
     limit_yield: Yield | None = None
     stop_price: Amount | None = None
     time_in_force: TimeInForce = TimeInForce.GTC
+    # Protects whatever this order fills. Started by `AlgoManager.enter`.
+    exit: ExitLevels | None = None
 
     @model_validator(mode="after")
     def _prices_match_type(self) -> Self:

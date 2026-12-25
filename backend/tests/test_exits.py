@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from ems.algos import AlgoManager, AlgoRefused, AlgoRequest
-from ems.domain import AssetClass
+from ems.domain import AssetClass, OrderRequest
 from ems.store import Store
 from tests.conftest import Desk
 
@@ -31,6 +31,109 @@ def move(desk, algos, price, size=1_000_000):
 
 def held(desk):
     return desk.position("AAPL").quantity
+
+
+def enter(desk, algos, side="BUY", quantity=100, id="n", type="MARKET", limit=None, **levels):
+    return algos.enter(OrderRequest(
+        client_order_id=id, symbol="AAPL", side=side, type=type, quantity=quantity,
+        limit_price=limit, exit=levels,
+    ))  # fmt: skip
+
+
+@pytest.fixture
+def flat(desk):
+    desk.quote("AAPL", 100, 100)
+    return AlgoManager(desk.engine)
+
+
+def exits(algos):
+    return [v for v in algos.views() if v.algo.request.strategy == "EXIT"]
+
+
+def test_attached_exit_starts_with_the_fill(desk, flat):
+    enter(desk, flat, take_profit=110, stop_loss=90)
+    (view,) = exits(flat)
+    assert (view.algo.status, view.quantity, view.stop_price) == ("RUNNING", 100, 90)
+    assert [o.limit_price for o in desk.engine.open_orders()] == [110]
+    move(desk, flat, 89)
+    assert (held(desk), view.algo.status) == (0, "COMPLETED")
+
+
+def test_attached_exit_waits_for_a_limit_and_follows_partial_fills(desk, flat):
+    order = enter(desk, flat, type="LIMIT", limit=95, take_profit=110, stop_loss=90)
+    move(desk, flat, 85 + 11)
+    assert not exits(flat)
+    move(desk, flat, 95, size=30)
+    assert exits(flat)[0].stop_price == 90
+    move(desk, flat, 95, size=30)
+    flat.tick()
+    target = next(o for o in desk.engine.open_orders() if o.id != order.id)
+    assert (target.quantity, order.filled_quantity) == (60, 60)
+    # The stop closes what filled, and the rest of the order goes away.
+    move(desk, flat, 90, size=20)
+    assert order.status == "CANCELED" and "closing the position" in order.reason
+    move(desk, flat, 90)
+    assert (held(desk), exits(flat)[0].algo.status) == (0, "COMPLETED")
+    assert not desk.engine.open_orders()
+
+
+def test_attached_exit_on_a_short(desk, flat):
+    enter(desk, flat, side="SELL", take_profit=90, trail_by=5)
+    move(desk, flat, 95)
+    move(desk, flat, 100)
+    assert held(desk) == 0
+
+
+def test_attached_exit_goes_when_the_order_does(desk, flat):
+    order = enter(desk, flat, type="LIMIT", limit=95, stop_loss=90)
+    desk.engine.cancel(order.id)
+    flat.tick()
+    assert not exits(flat)
+    enter(desk, flat, id="again", stop_loss=90)  # nothing is in the way
+    assert len(exits(flat)) == 1
+
+
+@pytest.mark.parametrize(
+    ("levels", "why"),
+    [({"take_profit": 99}, "above"), ({"stop_loss": 101}, "below"), ({"stop_loss": "90.001"}, "mult")],
+)
+def test_attached_levels_must_make_sense(desk, flat, levels, why):
+    with pytest.raises(AlgoRefused, match=why):
+        enter(desk, flat, **levels)
+    assert not desk.engine.orders
+
+
+def test_one_exit_at_a_time(desk, flat):
+    enter(desk, flat, type="LIMIT", limit=95, stop_loss=90)
+    with pytest.raises(AlgoRefused, match="already has"):
+        enter(desk, flat, id="other", stop_loss=90)
+
+
+def test_resending_an_order_does_not_add_an_exit(desk, flat):
+    first = enter(desk, flat, stop_loss=90)
+    assert enter(desk, flat, stop_loss=90) is first
+    assert (held(desk), len(exits(flat))) == (100, 1)
+
+
+def test_attached_exit_survives_a_restart():
+    store = Store()
+    desk = Desk(store)
+    desk.quote("AAPL", 100, 100)
+    enter(desk, AlgoManager(desk.engine), type="LIMIT", limit=95, stop_loss=90)
+    again = Desk(store)
+    again.quote("AAPL", 96, 96)
+    again.engine.resume()
+    algos = AlgoManager(again.engine)
+    algos.stop_interrupted()
+    move(again, algos, 95)
+    move(again, algos, 94)
+    assert held(again) == 100
+    once_more = Desk(store)
+    once_more.quote("AAPL", 94, 94)
+    once_more.engine.resume()
+    algos = AlgoManager(once_more.engine)
+    move(once_more, algos, 89)
+    assert (held(once_more), len(exits(algos))) == (0, 1)
 
 
 def test_target_fills_and_the_stop_goes_away(desk, algos):

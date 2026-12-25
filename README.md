@@ -29,7 +29,8 @@ simulated money.
 - **Execution:** spread an order over time (TWAP), hide its full size (iceberg), or ask
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
   price when it was entered.
-- **Protection:** profit targets, stops and trailing stops on positions, and price alerts.
+- **Protection:** profit targets, stops and trailing stops, on a position or attached to a new
+  order so that they start with its first fill, and price alerts.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
   interest, and borrowing from the broker costs it.

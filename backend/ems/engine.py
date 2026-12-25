@@ -288,6 +288,12 @@ class Engine:
                 self._reject(order, f"Could not send to {destination.name}")
         return order
 
+    def is_known(self, client_order_id: str) -> bool:
+        return client_order_id in self._requests
+
+    def request_for(self, order: Order) -> OrderRequest:
+        return self._requests[order.client_order_id][0]
+
     def why_not(self, request: OrderRequest) -> str | None:
         """Why an order would be rejected right now, without sending it."""
         return self.why_not_each([request])[0]

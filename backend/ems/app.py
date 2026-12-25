@@ -493,7 +493,9 @@ def create_app(
     @app.post("/api/orders")
     async def submit(request: OrderRequest) -> Order:
         try:
-            order = engine.submit(request)
+            order = simulation.algos.enter(request)
+        except AlgoRefused as refused:
+            raise HTTPException(409, str(refused)) from None
         except DuplicateOrder:
             raise HTTPException(409, "That client_order_id was used for a different order") from None
         await publish()
@@ -509,6 +511,8 @@ def create_app(
         """Send every order in turn. One being rejected does not stop the rest."""
         if len({r.client_order_id for r in requests}) < len(requests):
             raise HTTPException(422, "Every order needs its own client_order_id")
+        if any(r.exit for r in requests):
+            raise HTTPException(422, "Orders in a basket cannot have an exit attached")
         try:
             return [engine.submit(r) for r in requests]
         except DuplicateOrder as duplicate:

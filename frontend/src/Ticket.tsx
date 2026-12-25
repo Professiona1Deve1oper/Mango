@@ -14,6 +14,7 @@ import {
   type Strategy,
   type TimeInForce,
 } from "./api";
+import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { isTyping } from "./Search";
 
@@ -61,6 +62,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [minutes, setMinutes] = useState("10");
   const [slices, setSlices] = useState("10");
   const [shown, setShown] = useState("");
+  const [protect, setProtect] = useState(false);
+  const [exit, setExit] = useExitDraft();
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | Order>();
@@ -87,6 +90,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
     result && "id" in result ? describe(orders.find((o) => o.id === result.id) ?? result, i) : result;
   const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
+  // Only for orders that open or add to a position.
+  const canProtect = strategy === "NONE" && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
   const marginFor = (n: number) => Math.abs(n) * Number((n > 0 ? row.margin_long : row.margin_short) ?? 0);
@@ -137,6 +142,11 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
       }
       return;
     }
+    const levels = canProtect && protect ? exitLevels(exit) : undefined;
+    if (canProtect && protect && !levels) {
+      setResult({ ok: false, text: "Give a target, a stop or both, or untick the box" });
+      return;
+    }
     const algo: AlgoRequest | undefined =
       strategy === "NONE"
         ? undefined
@@ -158,6 +168,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
       time_in_force: rests ? (tif === "DAY" ? "DAY" : "GTC") : tif,
       ...(type === "LIMIT" && (useYield ? { limit_yield: level } : { limit_price: level })),
       ...(type === "STOP" && { stop_price: level }),
+      ...(levels && { exit: levels }),
     };
     // If the last answer was lost, resend under the same id so it cannot trade twice.
     const request = algo ?? order;
@@ -287,6 +298,16 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             {!rests && <option value="FOK">Fill or kill</option>}
           </select>
         </label>
+      )}
+
+      {canProtect && (
+        <label className="check" title="Mango watches the stop, so it only works while Mango is running">
+          <input type="checkbox" checked={protect} onChange={(e) => setProtect(e.target.checked)} />
+          Add a target or stop
+        </label>
+      )}
+      {canProtect && protect && (
+        <div className="exit"><ExitFields draft={exit} onChange={setExit} instrument={i} autoFocus /></div>
       )}
 
       <dl>

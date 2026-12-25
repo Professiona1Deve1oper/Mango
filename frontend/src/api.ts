@@ -150,6 +150,8 @@ export interface Algo {
 
 export interface AlgoView {
   algo: Algo;
+  /** What it has to fill. */
+  quantity: Decimal;
   ends_at: string | null;
   filled_quantity: Decimal;
   average_price: Decimal | null;
@@ -309,6 +311,12 @@ export interface Snapshot {
   broker: Broker | null;
 }
 
+export interface ExitLevels {
+  take_profit?: string;
+  stop_loss?: string;
+  trail_by?: string;
+}
+
 export interface OrderRequest {
   symbol: string;
   side: Side;
@@ -318,6 +326,8 @@ export interface OrderRequest {
   limit_yield?: string;
   stop_price?: string;
   time_in_force: TimeInForce;
+  /** Protects whatever the order fills. */
+  exit?: ExitLevels;
 }
 
 function errorText(body: unknown, status: number): string {
