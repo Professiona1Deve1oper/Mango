@@ -6,7 +6,7 @@ from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from . import pricing
-from .dates import add_business_days, trade_date
+from .dates import add_settlement_days, next_settlement_day, trade_date
 from .domain import ZERO, AssetClass, Instrument, Quote, Side
 
 RISK_FREE_RATE = 0.04
@@ -35,11 +35,11 @@ def settle_date(i: Instrument) -> date:
     today = trade_date()
     match i.asset_class:
         case AssetClass.FX:
-            return add_business_days(today, 2)
+            return add_settlement_days(today, 2)
         case AssetClass.REPO:
-            return today
+            return next_settlement_day(today)
         case _:
-            return add_business_days(today, 1)
+            return add_settlement_days(today, 1)
 
 
 def usd_rate(currency: str, quotes: Mapping[str, Quote]) -> Decimal | None:

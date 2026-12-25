@@ -13,7 +13,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from . import pricing
 from .analytics import RISK_FREE_RATE, years_to
-from .dates import add_business_days, trade_date
+from .dates import add_settlement_days, trade_date
 from .domain import AssetClass, Instrument, Quote
 from .instruments import START_PRICES, START_YIELDS
 
@@ -53,7 +53,7 @@ class SimulatedMarket:
             self._yields[tenor] += parallel + gauss(0, 0.0004)
         for symbol in self._repo:
             self._repo[symbol] += gauss(0, 0.0008)
-        settle = add_business_days(trade_date(), 1)
+        settle = add_settlement_days(trade_date(), 1)
         return [self._quote(i, self._fair_value(i, settle)) for i in self._instruments]
 
     def _fair_value(self, i: Instrument, settle: date) -> float:

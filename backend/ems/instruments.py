@@ -5,15 +5,16 @@ catalogue never goes stale. Contract terms follow the real products, but the
 list is a demonstration set, not reference data.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 
 from .dates import (
-    add_business_days,
     add_months,
-    last_business_day,
+    add_settlement_days,
+    add_trading_days,
+    last_trading_day,
+    next_settlement_day,
     roll_back,
-    roll_forward,
     third_friday,
 )
 from .domain import AssetClass, Instrument
@@ -44,8 +45,8 @@ def _months_from(today: date, count: int) -> list[tuple[int, int]]:
 
 
 def _crude_last_trade(year: int, month: int) -> date:
-    """Three business days before the 25th of the month before delivery."""
-    return add_business_days(roll_back(add_months(date(year, month, 25), -1)), -3)
+    """Three trading days before the 25th of the month before delivery."""
+    return add_trading_days(roll_back(add_months(date(year, month, 25), -1)), -3)
 
 
 def _front(today: date, root: str, months: str, last_trade, min_days: int = 5):
@@ -100,13 +101,13 @@ def build_catalog(today: date) -> dict[str, Instrument]:
                    "contracts", expiry=expiry)
     )
     symbol, expiry = _front(
-        today, "ZN", quarterly, lambda y, m: add_business_days(last_business_day(y, m), -7)
+        today, "ZN", quarterly, lambda y, m: add_trading_days(last_trading_day(y, m), -7)
     )
     items.append(
         Instrument(symbol, "10-year T-note", AssetClass.FUTURE, D("0.015625"), D(1), D(1000),
                    "contracts", expiry=expiry, fixed_dv01=D(65))
     )
-    symbol, expiry = _front(today, "10Y", MONTH_CODES, last_business_day)
+    symbol, expiry = _front(today, "10Y", MONTH_CODES, last_trading_day)
     items.append(
         Instrument(symbol, "Micro 10-year yield", AssetClass.YIELD, D("0.001"), D(1), D(1000),
                    "contracts", expiry=expiry, fixed_dv01=D(-10))
@@ -135,14 +136,15 @@ def build_catalog(today: date) -> dict[str, Instrument]:
             )
         )
 
+    start = next_settlement_day(today)
     terms = (
-        ("GC O/N", "Overnight", add_business_days(today, 1), "Any US Treasury"),
-        ("GC 1W", "1 week", roll_forward(add_business_days(today, 5)), "Any US Treasury"),
-        ("GC 1M", "1 month", roll_forward(add_months(today, 1)), "Any US Treasury"),
-        ("10Y O/N", "Overnight", add_business_days(today, 1), "UST 10Y only"),
+        ("GC O/N", "Overnight", add_settlement_days(start, 1), "Any US Treasury"),
+        ("GC 1W", "1 week", next_settlement_day(start + timedelta(days=7)), "Any US Treasury"),
+        ("GC 1M", "1 month", next_settlement_day(add_months(start, 1)), "Any US Treasury"),
+        ("10Y O/N", "Overnight", add_settlement_days(start, 1), "UST 10Y only"),
     )
     for symbol, term, end, collateral in terms:
-        days = (end - today).days
+        days = (end - start).days
         items.append(
             Instrument(
                 f"REPO {symbol}",
@@ -152,7 +154,7 @@ def build_catalog(today: date) -> dict[str, Instrument]:
                 D(1_000_000),
                 D(days) / 36000,  # rate in percent, actual/360
                 "cash USD",
-                start_date=today,
+                start_date=start,
                 end_date=end,
                 collateral=collateral,
                 haircut_pct=D(2),

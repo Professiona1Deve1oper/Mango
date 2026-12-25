@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from . import analytics as an
 from . import risk
-from .dates import trade_date
+from .dates import next_settlement_day, trade_date
 from .domain import (
     ZERO,
     AssetClass,
@@ -197,7 +197,7 @@ class Engine:
         last_day = instrument.expiry or instrument.maturity
         if last_day and last_day < today:
             return "Instrument has expired"
-        if instrument.start_date and instrument.start_date != today:
+        if instrument.start_date and instrument.start_date != next_settlement_day(today):
             return "Repo dates are out of date; restart the server to roll them"
         if order.type is OrderType.STOP and instrument.asset_class in NO_STOPS:
             return f"Stop orders are not supported for {instrument.asset_class.lower()}s"

@@ -68,7 +68,9 @@ def test_month_arithmetic():
 
 def test_catalogue_is_live_on_every_day_of_the_year():
     for offset in range(366):
-        today = dates.roll_forward(date(2027, 1, 1) + timedelta(days=offset))
+        today = date(2027, 1, 1) + timedelta(days=offset)
+        if not dates.is_trading_day(today):
+            continue
         catalogue = build_catalog(today)
         assert {i.asset_class for i in catalogue.values()} == set(AssetClass)
         for i in catalogue.values():

@@ -71,7 +71,7 @@ Conventions worth knowing:
 
 - Orders and positions are kept in memory and are lost when the server stops.
 - There is no login, so the server only listens on your own machine.
-- Exchange holidays and trading hours are not modelled; only weekends are skipped.
+- US holidays are skipped, but trading hours and early closes are not modelled.
 - Expiry, exercise, coupons, repo maturity and margin are not processed. Restart the
   server each day to roll the dates.
 - Orders can be cancelled but not amended.
