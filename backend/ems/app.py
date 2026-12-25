@@ -15,6 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
 from . import dates
+from .algos import (
+    Algo,
+    AlgoManager,
+    AlgoRefused,
+    AlgoRequest,
+    AlgoView,
+    UnknownAlgo,
+)
 from .analytics import Analytics
 from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
 from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
@@ -55,6 +63,7 @@ class Snapshot:
     positions: list[PositionView]
     account: Account
     settlements: list[Settlement]
+    algos: list[AlgoView]
     kill_switch: bool
     trade_date: date  # instruments change when this does
 
@@ -79,11 +88,13 @@ class Simulation:
             for asset in AssetClass
         }
         self.engine = Engine(self.listed, self.venues, store=self.store)
+        self.algos = AlgoManager(self.engine)
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
             self.market.restore(saved)
         self._update_quotes()
         self.engine.resume()
+        self.algos.stop_interrupted()
         self.engine.roll(self.listed)
         if saved := self.store.get("opening_mids"):
             day, mids = json.loads(saved)
@@ -95,6 +106,7 @@ class Simulation:
             self.listed = build_catalog(dates.trade_date())
             self.engine.roll(self.listed)
         self._update_quotes()
+        self.algos.tick()
 
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
@@ -125,6 +137,7 @@ class Simulation:
             positions=views,
             account=e.account(views),
             settlements=e.settlements[: -HISTORY - 1 : -1],
+            algos=self.algos.views()[:HISTORY],
             kill_switch=e.kill_switch,
             trade_date=e.date,
         )
@@ -200,8 +213,29 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
 
     @app.post("/api/cancel-all", status_code=204)
     async def cancel_all() -> None:
+        simulation.algos.cancel_all()  # first, so they do not send any more
         engine.cancel_all()
         await publish()
+
+    @app.post("/api/algos")
+    async def start_algo(request: AlgoRequest) -> Algo:
+        try:
+            algo = simulation.algos.start(request)
+        except AlgoRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        except DuplicateOrder:
+            raise HTTPException(409, "That client_order_id was used for a different order") from None
+        await publish()
+        return algo
+
+    @app.post("/api/algos/{algo_id}/cancel")
+    async def cancel_algo(algo_id: str) -> Algo:
+        try:
+            algo = simulation.algos.cancel(algo_id)
+        except UnknownAlgo:
+            raise HTTPException(404, "Unknown algorithm") from None
+        await publish()
+        return algo
 
     @app.post("/api/kill-switch", status_code=204)
     async def kill_switch(body: KillSwitch) -> None:

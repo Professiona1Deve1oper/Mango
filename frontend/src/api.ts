@@ -48,6 +48,7 @@ export interface MarketRow {
 
 export interface Order {
   id: string;
+  algo_id: string | null;
   symbol: string;
   side: Side;
   type: OrderType;
@@ -114,6 +115,35 @@ export interface Settlement {
   ts: string;
 }
 
+export type Strategy = "TWAP" | "ICEBERG";
+
+export interface AlgoRequest {
+  strategy: Strategy;
+  symbol: string;
+  side: Side;
+  quantity: string;
+  limit_price?: string;
+  minutes?: number;
+  slices?: number;
+  display_quantity?: string;
+}
+
+export interface Algo {
+  id: string;
+  request: AlgoRequest;
+  status: "RUNNING" | "COMPLETED" | "EXPIRED" | "CANCELED" | "STOPPED";
+  reason: string | null;
+  created_at: string;
+}
+
+export interface AlgoView {
+  algo: Algo;
+  ends_at: string | null;
+  filled_quantity: Decimal;
+  average_price: Decimal | null;
+  child_orders: number;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -131,6 +161,7 @@ export interface Snapshot {
     repo_lent: Decimal;
   };
   settlements: Settlement[];
+  algos: AlgoView[];
   kill_switch: boolean;
   trade_date: string;
 }

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS ledger (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS algos (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, body TEXT NOT NULL);
 """
 
@@ -95,6 +96,12 @@ class Store:
     def ledger(self) -> list[Entry]:
         rows = self._db.execute("SELECT kind, body FROM ledger ORDER BY seq")
         return [_ledger_types[kind].validate_json(body) for kind, body in rows]
+
+    def algos(self) -> list[str]:
+        return [body for (body,) in self._db.execute("SELECT body FROM algos ORDER BY id")]
+
+    def save_algo(self, id: str, body: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO algos VALUES (?, ?)", (id, body))
 
     def get(self, name: str) -> str | None:
         row = self._db.execute("SELECT body FROM settings WHERE name = ?", (name,)).fetchone()

@@ -1,5 +1,6 @@
 import { type FormEvent, Fragment, useState } from "react";
 import {
+  type AlgoView,
   type Fill,
   type Instrument,
   type Order,
@@ -20,7 +21,7 @@ const STATUS: Record<Order["status"], string> = {
   REJECTED: "Rejected",
 };
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "fills" | "events";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -32,6 +33,7 @@ interface Props {
 export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
   const [tab, setTab] = useState<Tab>("positions");
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
+  const running = snapshot.algos.filter((a) => a.algo.status === "RUNNING").length;
   // Closed positions stay for as long as they could be traded again.
   const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
   const positions = snapshot.positions.filter(
@@ -42,6 +44,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
   const tabs: [Tab, string][] = [
     ["positions", "Positions"],
     ["orders", working ? `Orders (${working} working)` : "Orders"],
+    ["algos", running ? `Algorithms (${running} running)` : "Algorithms"],
     ["fills", "Fills"],
     ["events", "Expiries and coupons"],
   ];
@@ -53,9 +56,9 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
             {label}
           </button>
         ))}
-        {tab === "orders" && working > 0 && (
+        {((tab === "orders" && working > 0) || (tab === "algos" && running > 0)) && (
           <button className="action" onClick={() => run("/api/cancel-all")}>
-            Cancel all working
+            Cancel everything working
           </button>
         )}
       </nav>
@@ -66,6 +69,10 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
         {tab === "orders" && (
           <Orders rows={snapshot.orders} instruments={instruments}
             onCancel={(id) => run(`/api/orders/${id}/cancel`)} />
+        )}
+        {tab === "algos" && (
+          <Algos rows={snapshot.algos} instruments={instruments}
+            onCancel={(id) => run(`/api/algos/${id}/cancel`)} />
         )}
         {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
@@ -145,6 +152,7 @@ function Orders({ rows, instruments, onCancel }: {
                     onClick={() => setOpen(open === o.id ? undefined : o.id)}>
                     {o.id}
                   </button>
+                  {o.algo_id && <span className="muted"> {o.algo_id}</span>}
                 </td>
                 <td className="text">{time(o.created_at)}</td>
                 <td className="text"><SideTag side={o.side} instrument={i} /></td>
@@ -163,10 +171,12 @@ function Orders({ rows, instruments, onCancel }: {
                 <td>
                   {CANCELLABLE.includes(o.status) && (
                     <span className="actions">
-                      <button className="action" aria-expanded={amending === o.id}
-                        onClick={() => setAmending(amending === o.id ? undefined : o.id)}>
-                        Amend
-                      </button>
+                      {!o.algo_id && (
+                        <button className="action" aria-expanded={amending === o.id}
+                          onClick={() => setAmending(amending === o.id ? undefined : o.id)}>
+                          Amend
+                        </button>
+                      )}
                       <button className="action" onClick={() => onCancel(o.id)}>Cancel</button>
                     </span>
                   )}
@@ -191,6 +201,72 @@ function Orders({ rows, instruments, onCancel }: {
                 </tr>
               )}
             </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+const ALGO_STATUS: Record<AlgoView["algo"]["status"], string> = {
+  RUNNING: "Running",
+  COMPLETED: "Completed",
+  EXPIRED: "Out of time",
+  CANCELED: "Cancelled",
+  STOPPED: "Stopped",
+};
+
+function Algos({ rows, instruments, onCancel }: {
+  rows: AlgoView[];
+  instruments: Map<string, Instrument>;
+  onCancel: (id: string) => void;
+}) {
+  if (!rows.length) {
+    return <p className="empty">Nothing here yet. Choose TWAP or iceberg under Execution in the ticket.</p>;
+  }
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Algorithm</th><th className="text">Started</th><th className="text">Side</th>
+          <th className="text">Instrument</th><th className="text">Plan</th><th>Quantity</th>
+          <th className="text">Filled</th><th>Average</th><th>Orders</th><th className="text">Status</th><th />
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ algo, ends_at, filled_quantity, average_price, child_orders }) => {
+          const r = algo.request;
+          const i = instruments.get(r.symbol);
+          if (!i) return null;
+          const done = Number(filled_quantity) / Number(r.quantity);
+          return (
+            <tr key={algo.id}>
+              <td className="text">{algo.id}</td>
+              <td className="text">{time(algo.created_at)}</td>
+              <td className="text"><SideTag side={r.side} instrument={i} /></td>
+              <td className="text"><strong>{r.symbol}</strong></td>
+              <td className="text">
+                {r.strategy === "TWAP"
+                  ? `TWAP, ${r.slices} slices until ${time(ends_at!)}`
+                  : `Iceberg, ${quantity(r.display_quantity!)} at a time`}
+                {r.limit_price && `, limit ${price(r.limit_price, i)}`}
+              </td>
+              <td>{quantity(r.quantity)}</td>
+              <td className="text">
+                <progress value={done} aria-label="Filled" /> {number(done * 100)}%
+              </td>
+              <td>{average_price && price(average_price, i)}</td>
+              <td>{child_orders}</td>
+              <td className="text">
+                <span className={algo.status === "STOPPED" ? "loss" : ""}>{ALGO_STATUS[algo.status]}</span>
+                {algo.reason && <small>{algo.reason}</small>}
+              </td>
+              <td>
+                {algo.status === "RUNNING" && (
+                  <button className="action" onClick={() => onCancel(algo.id)}>Cancel</button>
+                )}
+              </td>
+            </tr>
           );
         })}
       </tbody>

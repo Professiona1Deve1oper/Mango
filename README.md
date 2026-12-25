@@ -56,6 +56,9 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
 
 - `engine.py` owns the order lifecycle. Venues report back to it, and it copes with
   duplicate fills and with fills that cross a cancel.
+- `algos.py` works large orders in pieces: TWAP spreads an order evenly over a period,
+  and an iceberg shows only part of its size at a time. A restart stops them, rather
+  than have them rush to catch up.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
   how far a limit is through the market, and stale prices. Limits are set in
   `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.

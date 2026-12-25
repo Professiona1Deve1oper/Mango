@@ -1,5 +1,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import {
+  type Algo,
+  type AlgoRequest,
   type AssetClass,
   type Instrument,
   type MarketRow,
@@ -8,6 +10,7 @@ import {
   type OrderType,
   post,
   type Side,
+  type Strategy,
   type TimeInForce,
 } from "./api";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
@@ -37,6 +40,10 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
   const [level, setLevel] = useState("");
   const [byYield, setByYield] = useState(false);
+  const [strategy, setStrategy] = useState<Strategy | "NONE">("NONE");
+  const [minutes, setMinutes] = useState("10");
+  const [slices, setSlices] = useState("10");
+  const [shown, setShown] = useState("");
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
@@ -45,7 +52,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
   const isRepo = i.asset_class === "REPO";
   const isRate = isRepo || i.asset_class === "YIELD";
   const canStop = i.asset_class !== "BOND" && !isRepo;
-  const useYield = type === "LIMIT" && byYield;
+  const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
   const value = Number(quantity) * Number(row.analytics?.exposure ?? 0);
 
@@ -55,9 +62,41 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
     else setLevel(trim(touch));
   }
 
+  function pickStrategy(next: Strategy | "NONE") {
+    setStrategy(next);
+    // An iceberg rests at a limit; no algorithm uses stops or yields.
+    if (next === "ICEBERG" && type !== "LIMIT") {
+      setType("LIMIT");
+      prefill("LIMIT", false);
+    } else if (next !== "NONE" && type === "STOP") {
+      setType("MARKET");
+      prefill("MARKET", false);
+    } else if (next !== "NONE" && type === "LIMIT" && byYield) {
+      prefill("LIMIT", false);
+    }
+    if (next !== "NONE") setByYield(false);
+    if (next === "ICEBERG" && !shown) {
+      const lot = Number(i.lot);
+      setShown(String(Math.max(Math.round(Number(quantity) / 10 / lot), 1) * lot));
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const request: OrderRequest = {
+    const algo: AlgoRequest | undefined =
+      strategy === "NONE"
+        ? undefined
+        : {
+            strategy,
+            symbol: i.symbol,
+            side,
+            quantity,
+            ...(type === "LIMIT" && { limit_price: level }),
+            ...(strategy === "TWAP"
+              ? { minutes: Number(minutes), slices: Number(slices) }
+              : { display_quantity: shown }),
+          };
+    const order: OrderRequest = {
       symbol: i.symbol,
       side,
       type,
@@ -67,15 +106,21 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
       ...(type === "STOP" && { stop_price: level }),
     };
     // If the last answer was lost, resend under the same id so it cannot trade twice.
+    const request = algo ?? order;
     const body = JSON.stringify(request);
     const id = unanswered.current?.body === body ? unanswered.current.id : crypto.randomUUID();
     unanswered.current = { body, id };
     setBusy(true);
     setResult(undefined);
     try {
-      const order = await post<Order>("/api/orders", { ...request, client_order_id: id });
+      const send = <T,>(path: string) => post<T>(path, { ...request, client_order_id: id });
+      if (algo) {
+        const started = await send<Algo>("/api/algos");
+        setResult({ ok: true, text: `${started.id} has started. Follow it under Algorithms.` });
+      } else {
+        setResult(describe(await send<Order>("/api/orders"), i));
+      }
       unanswered.current = undefined;
-      setResult(describe(order, i));
     } catch (error) {
       setResult({ ok: false, text: (error as Error).message });
     } finally {
@@ -107,9 +152,9 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
           setType(next);
           prefill(next, byYield);
         }}>
-          <option value="MARKET">Market</option>
+          {strategy !== "ICEBERG" && <option value="MARKET">Market</option>}
           <option value="LIMIT">Limit</option>
-          {canStop && <option value="STOP">Stop</option>}
+          {canStop && strategy === "NONE" && <option value="STOP">Stop</option>}
         </select>
       </label>
 
@@ -119,7 +164,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
           onChange={(e) => setQuantity(e.target.value)} />
       </label>
 
-      {type === "LIMIT" && i.asset_class === "BOND" && (
+      {type === "LIMIT" && i.asset_class === "BOND" && strategy === "NONE" && (
         <label>
           <span>Limit by</span>
           <select value={byYield ? "yield" : "price"} onChange={(e) => {
@@ -145,7 +190,38 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
         </label>
       )}
 
-      {type !== "STOP" && (
+      <label>
+        <span>Execution</span>
+        <select value={strategy} onChange={(e) => pickStrategy(e.target.value as Strategy | "NONE")}>
+          <option value="NONE">Send now</option>
+          <option value="TWAP">Spread over time (TWAP)</option>
+          <option value="ICEBERG">Hide the full size (iceberg)</option>
+        </select>
+      </label>
+
+      {strategy === "TWAP" && (
+        <div className="pair">
+          <label>
+            <span>Over <em>minutes</em></span>
+            <input type="number" required min="0.1" max="480" step="any" value={minutes}
+              onChange={(e) => setMinutes(e.target.value)} />
+          </label>
+          <label>
+            <span>Slices</span>
+            <input type="number" required min="2" max="500" step="1" value={slices}
+              onChange={(e) => setSlices(e.target.value)} />
+          </label>
+        </div>
+      )}
+      {strategy === "ICEBERG" && (
+        <label>
+          <span>Show at a time <em>{i.quantity_unit}</em></span>
+          <input type="number" required min={i.lot} max={quantity} step={i.lot} value={shown}
+            onChange={(e) => setShown(e.target.value)} />
+        </label>
+      )}
+
+      {type !== "STOP" && strategy === "NONE" && (
         <label>
           <span>Time in force</span>
           <select value={tif} onChange={(e) => setTif(e.target.value as TimeInForce)}>

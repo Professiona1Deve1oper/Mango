@@ -189,6 +189,7 @@ class Order:
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
     events: list[OrderEvent] = field(default_factory=list)
+    algo_id: str | None = None  # the algorithm that sent it, if any
     # New terms sent to the venue but not yet confirmed.
     amendment: Terms | None = None
 

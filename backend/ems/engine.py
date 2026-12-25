@@ -204,7 +204,7 @@ class Engine:
 
     # --- Orders ---
 
-    def submit(self, request: OrderRequest) -> Order:
+    def submit(self, request: OrderRequest, algo_id: str | None = None) -> Order:
         """Enter an order. A failed check returns a REJECTED order, on the record.
 
         Resending the same request with the same client_order_id returns the
@@ -216,10 +216,42 @@ class Engine:
                 raise DuplicateOrder(request.client_order_id)
             return order
 
+        order = self._make_order(request, f"O{next(self._ids):06d}", algo_id)
+        before = self._worst_case_positions()
+        self._requests[request.client_order_id] = (request, order)
+        self.orders[order.id] = order
+        self._record(order, OrderStatus.PENDING_NEW, "Received")
+
+        if reason := self._check(order, before, self._worst_case_positions()):
+            with self._saving():
+                self._reject(order, reason)
+            return order
+
+        venue = self._venue_for(order)
+        with self._saving():
+            # On record before it leaves, so a crash cannot leave a live order
+            # that we know nothing about.
+            self._save()
+            try:
+                venue.submit(order)
+            except Exception:
+                log.exception("Could not route %s to %s", order.id, venue.name)
+                self._reject(order, f"Could not send to {venue.name}")
+        return order
+
+    def why_not(self, request: OrderRequest) -> str | None:
+        """Why an order would be rejected right now, without sending it."""
+        order = self._make_order(request, "", None)
+        return self._check(
+            order, self._worst_case_positions(), self._worst_case_positions(also=order)
+        )
+
+    def _make_order(self, request: OrderRequest, id: str, algo_id: str | None) -> Order:
         instrument = self.instruments.get(request.symbol)
         venue = self._venues.get(instrument.asset_class) if instrument else None
-        order = Order(
-            id=f"O{next(self._ids):06d}",
+        return Order(
+            id=id,
+            algo_id=algo_id,
             client_order_id=request.client_order_id,
             symbol=request.symbol,
             side=request.side,
@@ -231,27 +263,6 @@ class Engine:
             time_in_force=request.time_in_force,
             venue=venue.name if venue else "",
         )
-        before = self._worst_case_positions()
-        self._requests[request.client_order_id] = (request, order)
-        self.orders[order.id] = order
-        self._record(order, OrderStatus.PENDING_NEW, "Received")
-
-        reason = self._validate(order, instrument, venue) or self._check_risk(order, before)
-        if reason:
-            with self._saving():
-                self._reject(order, reason)
-            return order
-
-        with self._saving():
-            # On record before it leaves, so a crash cannot leave a live order
-            # that we know nothing about.
-            self._save()
-            try:
-                venue.submit(order)
-            except Exception:
-                log.exception("Could not route %s to %s", order.id, venue.name)
-                self._reject(order, f"Could not send to {venue.name}")
-        return order
 
     def cancel(self, order_id: str) -> Order:
         order = self.orders.get(order_id)
@@ -296,6 +307,8 @@ class Engine:
         """Set `order.amendment`, or say why it is not allowed."""
         if not order.status.is_open:
             return "The order is no longer working"
+        if order.algo_id:
+            return f"{order.algo_id} controls this order"
         if order.status is OrderStatus.PENDING_CANCEL or order.amendment:
             return "The order is already being changed"
         by_price = request.limit_price is not None
@@ -314,8 +327,7 @@ class Engine:
             limit_yield=request.limit_yield if by_price or by_yield else order.limit_yield,
             stop_price=request.stop_price or order.stop_price,
         )
-        instrument = self.instruments[order.symbol]
-        if reason := self._validate(proposed, instrument, self._venue_for(order)):
+        if reason := self._validate(proposed):
             return reason
         if proposed.quantity <= order.filled_quantity:
             return f"{order.filled_quantity:f} has already filled; cancel the order instead"
@@ -330,7 +342,7 @@ class Engine:
         order.amendment = terms
         # Only making the order smaller can always go through.
         if proposed.quantity > order.quantity or proposed.limit_price != order.limit_price:
-            if reason := self._check_risk(proposed, before):
+            if reason := self._check_risk(proposed, before, self._worst_case_positions()):
                 order.amendment = None
                 return reason
         return None
@@ -349,21 +361,27 @@ class Engine:
     def open_orders(self) -> list[Order]:
         return [o for o in self.orders.values() if o.status.is_open]
 
-    def _check_risk(self, order: Order, before: risk.WorstCase) -> str | None:
+    def _check(
+        self, order: Order, before: risk.WorstCase, after: risk.WorstCase
+    ) -> str | None:
+        return self._validate(order) or self._check_risk(order, before, after)
+
+    def _check_risk(
+        self, order: Order, before: risk.WorstCase, after: risk.WorstCase
+    ) -> str | None:
         return risk.check(
             order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
-            self.instruments, before, self._worst_case_positions(),
+            self.instruments, before, after,
         )  # fmt: skip
 
-    def _validate(
-        self, order: Order, instrument: Instrument | None, venue: Venue | None
-    ) -> str | None:
+    def _validate(self, order: Order) -> str | None:
         """Fill in a limit price given as a yield, and check the order's terms."""
         if self.kill_switch:
             return "Kill switch is on"
+        instrument = self.instruments.get(order.symbol)
         if instrument is None:
             return "Unknown symbol"
-        if venue is None:
+        if instrument.asset_class not in self._venues:
             return f"No venue for {instrument.asset_class}"
         if closed := self._closed_reason(instrument):
             return closed
@@ -390,11 +408,12 @@ class Engine:
             return "This repo has already started"
         return None
 
-    def _worst_case_positions(self) -> dict[str, Decimal]:
-        """The larger of each instrument's long and short, if open orders filled."""
+    def _worst_case_positions(self, also: Order | None = None) -> dict[str, Decimal]:
+        """The larger of each instrument's long and short, if open orders (and
+        `also`, an order not yet entered) filled."""
         longs = {s: p.quantity for s, p in self.positions.items()}
         shorts = {s: -p.quantity for s, p in self.positions.items()}
-        for order in self.open_orders():
+        for order in (*self.open_orders(), *([also] if also else [])):
             side = longs if order.side.sign > 0 else shorts
             # Until an amendment is confirmed, either version could fill.
             quantity = max(order.quantity, order.amendment.quantity if order.amendment else ZERO)

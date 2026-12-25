@@ -123,3 +123,8 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .amend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 4px 0; }
 .amend label { color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .amend input { width: 130px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+progress { appearance: none; width: 90px; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); vertical-align: middle; margin-right: 6px; }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--text); }
+progress::-moz-progress-bar { background: var(--text); }
