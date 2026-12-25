@@ -117,7 +117,7 @@ export interface Settlement {
   ts: string;
 }
 
-export type Strategy = "TWAP" | "ICEBERG";
+export type Strategy = "TWAP" | "ICEBERG" | "EXIT";
 
 export interface AlgoRequest {
   strategy: Strategy;
@@ -128,6 +128,9 @@ export interface AlgoRequest {
   minutes?: number;
   slices?: number;
   display_quantity?: string;
+  take_profit?: string;
+  stop_loss?: string;
+  trail_by?: string;
 }
 
 export interface Algo {
@@ -136,6 +139,7 @@ export interface Algo {
   status: "RUNNING" | "COMPLETED" | "EXPIRED" | "CANCELED" | "STOPPED";
   reason: string | null;
   created_at: string;
+  triggered: boolean;
 }
 
 export interface AlgoView {
@@ -144,6 +148,7 @@ export interface AlgoView {
   filled_quantity: Decimal;
   average_price: Decimal | null;
   child_orders: number;
+  stop_price: Decimal | null;
   cost_usd: Decimal;
 }
 

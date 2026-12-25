@@ -25,6 +25,9 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
   FX: "100000",
 };
 
+/** Exits are set up from a position instead. */
+type TicketStrategy = Exclude<Strategy, "EXIT"> | "NONE";
+
 interface Props {
   instrument: Instrument;
   row: MarketRow;
@@ -40,7 +43,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
   const [level, setLevel] = useState("");
   const [byYield, setByYield] = useState(false);
-  const [strategy, setStrategy] = useState<Strategy | "NONE">("NONE");
+  const [strategy, setStrategy] = useState<TicketStrategy>("NONE");
   const [minutes, setMinutes] = useState("10");
   const [slices, setSlices] = useState("10");
   const [shown, setShown] = useState("");
@@ -62,7 +65,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
     else setLevel(trim(touch));
   }
 
-  function pickStrategy(next: Strategy | "NONE") {
+  function pickStrategy(next: TicketStrategy) {
     setStrategy(next);
     // An iceberg rests at a limit; no algorithm uses stops or yields.
     if (next === "ICEBERG" && type !== "LIMIT") {
@@ -192,7 +195,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
 
       <label>
         <span>Execution</span>
-        <select value={strategy} onChange={(e) => pickStrategy(e.target.value as Strategy | "NONE")}>
+        <select value={strategy} onChange={(e) => pickStrategy(e.target.value as TicketStrategy)}>
           <option value="NONE">Send now</option>
           <option value="TWAP">Spread over time (TWAP)</option>
           <option value="ICEBERG">Hide the full size (iceberg)</option>

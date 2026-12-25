@@ -371,6 +371,16 @@ class Engine:
     def risk_usage(self) -> risk.Usage:
         return risk.usage(self._worst_case_positions(), self.analytics, self.instruments)
 
+    def max_order_quantity(self, symbol: str) -> Decimal:
+        """The most one order may be for under the order value limit, at least one lot."""
+        i = self.instruments[symbol]
+        if symbol not in self.analytics:
+            return i.lot
+        limit = self.limits.by_asset[i.asset_class].max_order_usd
+        # A little under, as the price moves between working this out and sending.
+        lots = limit * Decimal("0.99") / self.analytics[symbol].exposure // i.lot
+        return max(lots, Decimal(1)) * i.lot
+
     def stress(self, name: str, shock: stress.Shock) -> stress.StressResult:
         return stress.run(name, shock, self.positions.values(), self.quotes, self.analytics)
 

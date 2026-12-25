@@ -66,7 +66,7 @@ export function App() {
       </header>
 
       {!connected && <p className="banner" role="alert">Connection lost. Prices are out of date. Reconnecting…</p>}
-      {stopped && <p className="banner" role="alert">Trading is stopped. Working orders were cancelled and new ones are blocked.</p>}
+      {stopped && <p className="banner" role="alert">Trading is stopped. Working orders, algorithms and position stops were cancelled, and new orders are blocked.</p>}
       {error && (
         <p className="banner" role="alert">
           {error} <button className="action" onClick={() => setError(undefined)}>Dismiss</button>

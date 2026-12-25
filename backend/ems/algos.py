@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 class Strategy(StrEnum):
     TWAP = "TWAP"  # equal slices, evenly spaced over a period
     ICEBERG = "ICEBERG"  # rests at a limit, showing only part of its size
+    EXIT = "EXIT"  # closes a position at a profit target or a stop
 
 
 class AlgoStatus(StrEnum):
@@ -48,12 +49,24 @@ class AlgoRequest(BaseModel):
     slices: Annotated[int, Field(ge=2, le=500)] | None = None
     # Iceberg
     display_quantity: Amount | None = None
+    # Exit: a target, a stop or both. The stop is a fixed price, or follows the
+    # best price seen at a set distance.
+    take_profit: Amount | None = None
+    stop_loss: Amount | None = None
+    trail_by: Amount | None = None
 
     @model_validator(mode="after")
     def _parameters_match_strategy(self) -> Self:
         if self.strategy is Strategy.TWAP:
             if self.minutes is None or self.slices is None:
                 raise ValueError("TWAP needs a duration and a number of slices")
+        elif self.strategy is Strategy.EXIT:
+            if not (self.take_profit or self.stop_loss or self.trail_by):
+                raise ValueError("Give a profit target, a stop or both")
+            if self.stop_loss and self.trail_by:
+                raise ValueError("Give a fixed stop or a trailing one, not both")
+            if self.limit_price:
+                raise ValueError("An exit takes a profit target, not a limit price")
         elif self.limit_price is None or self.display_quantity is None:
             raise ValueError("An iceberg needs a limit price and a quantity to show")
         elif self.display_quantity > self.quantity:
@@ -69,6 +82,16 @@ class Algo:
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
     arrival_price: Decimal | None = None
+    # Exits only
+    best_price: Decimal | None = None  # most favourable price since the start
+    triggered: bool = False  # the stop was reached
+
+    @property
+    def stop_price(self) -> Decimal | None:
+        r = self.request
+        if r.trail_by and self.best_price:
+            return self.best_price + r.trail_by * r.side.sign
+        return r.stop_loss
 
     @property
     def ends_at(self) -> datetime | None:
@@ -83,6 +106,7 @@ class AlgoView:
     filled_quantity: Decimal
     average_price: Decimal | None
     child_orders: int
+    stop_price: Decimal | None  # exits: where the stop is now
     cost_usd: Decimal  # against the mid price when the algorithm started
 
 
@@ -110,10 +134,17 @@ class AlgoManager:
             if order.algo_id:
                 self._children[order.algo_id].append(order)
         self._ids = itertools.count(len(self._algos) + 1)
+        # Orders cancelled by their own algorithm, to be sent again differently.
+        self._replaced: set[str] = set()
 
     def stop_interrupted(self) -> None:
-        """After a restart, stop what was running instead of rushing to catch up."""
-        self._finish_all(AlgoStatus.STOPPED, "The server restarted")
+        """After a restart, stop what was running instead of rushing to catch up.
+
+        Exits carry on: dropping someone's stop would be the greater surprise.
+        """
+        for algo in self._running():
+            if algo.request.strategy is not Strategy.EXIT:
+                self._finish(algo, AlgoStatus.STOPPED, "The server restarted")
 
     def start(self, request: AlgoRequest) -> Algo:
         if known := self._by_client_id.get(request.client_order_id):
@@ -123,7 +154,11 @@ class AlgoManager:
         instrument = self._engine.instruments.get(request.symbol)
         if instrument and (request.display_quantity or ZERO) % instrument.lot:
             raise AlgoRefused(f"Shown quantity must be a multiple of {instrument.lot:f}")
-        if reason := self._engine.why_not(self._child_request(request, request.quantity)):
+        if request.strategy is Strategy.EXIT:
+            reason = self._why_not_exit(request)
+        else:
+            reason = self._engine.why_not(self._child_request(request, request.quantity))
+        if reason:
             raise AlgoRefused(reason)
         algo = Algo(
             f"A{next(self._ids):04d}",
@@ -171,7 +206,7 @@ class AlgoManager:
                 else ZERO
             )
             views.append(
-                AlgoView(algo, algo.ends_at, filled, average, len(children), slippage)
+                AlgoView(algo, algo.ends_at, filled, average, len(children), algo.stop_price, slippage)
             )
         return views
 
@@ -184,10 +219,13 @@ class AlgoManager:
     def _work(self, algo: Algo, at: datetime) -> None:
         if self._stop_if_blocked(algo):
             return
-        if algo.request.strategy is Strategy.TWAP:
-            self._work_twap(algo, at)
-        else:
-            self._work_iceberg(algo)
+        match algo.request.strategy:
+            case Strategy.TWAP:
+                self._work_twap(algo, at)
+            case Strategy.ICEBERG:
+                self._work_iceberg(algo)
+            case Strategy.EXIT:
+                self._work_exit(algo)
         if algo.status is not AlgoStatus.RUNNING or self._stop_if_blocked(algo):
             return
         if self._filled(algo) >= algo.request.quantity:
@@ -203,7 +241,12 @@ class AlgoManager:
             last = children[-1]
             if last.status == "REJECTED":
                 self._finish(algo, AlgoStatus.STOPPED, f"{last.id} rejected: {last.reason}")
-            elif last.status == "CANCELED" and last.time_in_force is TimeInForce.GTC:
+            elif (
+                last.status == "CANCELED"
+                and last.time_in_force is TimeInForce.GTC
+                and last.id not in self._replaced
+                and not algo.triggered
+            ):
                 self._finish(algo, AlgoStatus.STOPPED, f"{last.id} was cancelled")
         return algo.status is not AlgoStatus.RUNNING
 
@@ -231,21 +274,102 @@ class AlgoManager:
         if left > 0 and not any(o.status.is_open for o in self._children[algo.id]):
             self._send(algo, min(left, r.display_quantity), TimeInForce.GTC)
 
-    def _send(self, algo: Algo, quantity: Decimal, tif: TimeInForce) -> None:
-        request = self._child_request(algo.request, quantity, tif)
+    # --- Exits ---
+
+    def _closable(self, r: AlgoRequest) -> Decimal:
+        """How much of the position this side would close."""
+        position = self._engine.positions.get(r.symbol)
+        return max(-position.quantity * r.side.sign, ZERO) if position else ZERO
+
+    def _exit_touch(self, r: AlgoRequest) -> Decimal:
+        """The price the position could be closed at now."""
+        quote = self._engine.quotes[r.symbol]
+        return quote.ask if r.side is Side.BUY else quote.bid
+
+    def _why_not_exit(self, r: AlgoRequest) -> str | None:
+        if r.quantity > self._closable(r):
+            return "That is more than the position"
+        if any(
+            a.request.strategy is Strategy.EXIT and a.request.symbol == r.symbol
+            for a in self._running()
+        ):
+            return "This position already has an exit; cancel that one first"
+        first = min(r.quantity, self._engine.max_order_quantity(r.symbol))
+        if reason := self._engine.why_not(self._child_request(r, first, limit=r.take_profit)):
+            return reason
+        touch = self._exit_touch(r)
+        if r.stop_loss and (touch - r.stop_loss) * r.side.sign >= 0:
+            return f"The stop would trigger at once; the price is {touch:f}"
+        if r.take_profit and (r.take_profit - touch) * r.side.sign >= 0:
+            return f"The target is already reached; the price is {touch:f}"
+        return None
+
+    def _work_exit(self, algo: Algo) -> None:
+        """Rest the target at the venue and watch the stop here.
+
+        The two are never both live orders, so they cannot both fill.
+        """
+        r = algo.request
+        left = min(r.quantity - self._filled(algo), self._closable(r))
+        resting = next((o for o in self._children[algo.id] if o.status.is_open), None)
+        if left <= 0:
+            # Closed by this exit, by hand or by expiry. Leave nothing behind
+            # that could open a new position.
+            self._finish(
+                algo,
+                AlgoStatus.COMPLETED,
+                None if self._filled(algo) >= r.quantity else "The position was already closed",
+            )
+            return
+
+        touch = self._exit_touch(r)
+        if r.trail_by and (
+            algo.best_price is None or (algo.best_price - touch) * r.side.sign > 0
+        ):
+            algo.best_price = touch
+            self._save(algo)
+        stop = algo.stop_price
+        if not algo.triggered and stop is not None and (touch - stop) * r.side.sign >= 0:
+            algo.triggered = True
+            self._save(algo)
+
+        wanted = min(left, self._engine.max_order_quantity(r.symbol))
+        if resting and (algo.triggered or resting.remaining != wanted):
+            self._replaced.add(resting.id)
+            self._engine.cancel(resting.id)
+            if resting.status.is_open:
+                return  # wait until the venue confirms
+            left = min(r.quantity - self._filled(algo), self._closable(r))
+            wanted = min(left, wanted)
+            resting = None
+        if resting or wanted <= 0:
+            return
+        if algo.triggered:
+            self._send(algo, wanted, TimeInForce.IOC)
+        elif r.take_profit:
+            self._send(algo, wanted, TimeInForce.GTC, limit=r.take_profit)
+
+    def _send(
+        self, algo: Algo, quantity: Decimal, tif: TimeInForce, limit: Decimal | None = None
+    ) -> None:
+        request = self._child_request(algo.request, quantity, tif, limit)
         self._children[algo.id].append(self._engine.submit(request, algo_id=algo.id))
 
     @staticmethod
     def _child_request(
-        r: AlgoRequest, quantity: Decimal, tif: TimeInForce = TimeInForce.GTC
+        r: AlgoRequest,
+        quantity: Decimal,
+        tif: TimeInForce = TimeInForce.GTC,
+        limit: Decimal | None = None,
     ) -> OrderRequest:
+        limit = limit or r.limit_price
         return OrderRequest(
             client_order_id=uuid4().hex,
             symbol=r.symbol,
             side=r.side,
-            type=OrderType.MARKET if r.limit_price is None else OrderType.LIMIT,
+            type=OrderType.MARKET if limit is None else OrderType.LIMIT,
             quantity=quantity,
-            limit_price=r.limit_price,
+            limit_price=limit,
             time_in_force=tif,
         )
 

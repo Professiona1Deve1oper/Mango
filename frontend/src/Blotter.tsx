@@ -1,5 +1,6 @@
 import { type FormEvent, Fragment, useState } from "react";
 import {
+  type Algo,
   type AlgoView,
   type Fill,
   type Instrument,
@@ -74,7 +75,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
       </nav>
       <div className="scroll">
         {tab === "positions" && (
-          <Positions rows={positions} instruments={instruments} onClose={onClose} />
+          <Positions rows={positions} instruments={instruments} algos={snapshot.algos} onClose={onClose} />
         )}
         {tab === "orders" && (
           <Orders rows={snapshot.orders} instruments={instruments}
@@ -93,11 +94,13 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
   );
 }
 
-function Positions({ rows, instruments, onClose }: {
+function Positions({ rows, instruments, algos, onClose }: {
   rows: Position[];
   instruments: Map<string, Instrument>;
+  algos: AlgoView[];
   onClose: Props["onClose"];
 }) {
+  const [protecting, setProtecting] = useState<string>();
   if (!rows.length) return <p className="empty">No positions yet. Fills will show up here.</p>;
   return (
     <table>
@@ -111,8 +114,13 @@ function Positions({ rows, instruments, onClose }: {
         {rows.map((p) => {
           const i = instruments.get(p.symbol)!;
           const flat = Number(p.quantity) === 0;
+          const exit = algos.find(
+            ({ algo }) =>
+              algo.status === "RUNNING" && algo.request.strategy === "EXIT" && algo.request.symbol === p.symbol,
+          );
           return (
-            <tr key={p.symbol} className={flat ? "muted" : ""}>
+            <Fragment key={p.symbol}>
+            <tr className={flat ? "muted" : ""}>
               <td className="text"><strong>{p.symbol}</strong></td>
               <td>{quantity(p.quantity)}</td>
               <td>{flat ? "" : price(p.average_price, i)}</td>
@@ -123,12 +131,96 @@ function Positions({ rows, instruments, onClose }: {
               <td>{money(p.commission, 2)}</td>
               <td>{money(p.exposure)}</td>
               <td>{Number(p.dv01) ? money(p.dv01, 2) : ""}</td>
-              <td>{!flat && <button className="action" onClick={() => onClose(p)}>Close…</button>}</td>
+              <td>
+                {!flat && i.asset_class !== "REPO" && (
+                  <span className="actions">
+                    {exit ? (
+                      <span className="muted">{exitPlan(exit, i)}</span>
+                    ) : (
+                      <button className="action" aria-expanded={protecting === p.symbol}
+                        onClick={() => setProtecting(protecting === p.symbol ? undefined : p.symbol)}>
+                        Protect…
+                      </button>
+                    )}
+                    <button className="action" onClick={() => onClose(p)}>Close…</button>
+                  </span>
+                )}
+              </td>
             </tr>
+            {protecting === p.symbol && !exit && !flat && (
+              <tr>
+                <td colSpan={11}>
+                  <ProtectForm position={p} instrument={i} onDone={() => setProtecting(undefined)} />
+                </td>
+              </tr>
+            )}
+            </Fragment>
           );
         })}
       </tbody>
     </table>
+  );
+}
+
+function exitPlan({ algo, stop_price }: AlgoView, i: Instrument): string {
+  const { take_profit, trail_by } = algo.request;
+  if (algo.triggered && algo.status === "RUNNING") return "Stop reached, closing";
+  return [
+    take_profit && `target ${price(take_profit, i)}`,
+    stop_price && `stop ${price(stop_price, i)}${trail_by ? ` (trailing by ${price(trail_by, i)})` : ""}`,
+  ].filter(Boolean).join(", ");
+}
+
+function ProtectForm({ position, instrument: i, onDone }: {
+  position: Position;
+  instrument: Instrument;
+  onDone: () => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [stop, setStop] = useState("");
+  const [trailing, setTrailing] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await post<Algo>("/api/algos", {
+        client_order_id: crypto.randomUUID(),
+        strategy: "EXIT",
+        symbol: position.symbol,
+        side: Number(position.quantity) > 0 ? "SELL" : "BUY",
+        quantity: position.quantity.replace("-", ""),
+        ...(target && { take_profit: target }),
+        ...(stop && { [trailing ? "trail_by" : "stop_loss"]: stop }),
+      });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <form className="amend" onSubmit={submit}>
+      <span>Close all {quantity(position.quantity.replace("-", ""))} when the price reaches</span>
+      <label>
+        Target
+        <input type="number" min="0" step="any" value={target} autoFocus
+          onChange={(e) => setTarget(e.target.value)} onBlur={() => setTarget(snapToTick(target, i.tick))} />
+      </label>
+      <label>
+        {trailing ? "Stop, this far behind the best price" : "Stop"}
+        <input type="number" min="0" step="any" value={stop}
+          onChange={(e) => setStop(e.target.value)} onBlur={() => setStop(snapToTick(stop, i.tick))} />
+      </label>
+      <label>
+        <input type="checkbox" checked={trailing}
+          onChange={(e) => { setTrailing(e.target.checked); setStop(""); }} />
+        Trailing stop
+      </label>
+      <button className="action">Protect position</button>
+      <button type="button" className="action" onClick={onDone}>Not now</button>
+      {error && <span role="alert" className="loss">{error}</span>}
+    </form>
   );
 }
 
@@ -176,7 +268,7 @@ function Orders({ rows, instruments, onCancel }: {
                 </td>
                 <td>{quantity(o.filled_quantity)}</td>
                 <td>{o.average_price && at(o.average_price)}</td>
-                <td>{o.average_price && cost(o.cost_usd)}</td>
+                <td>{o.average_price && o.arrival_price && cost(o.cost_usd)}</td>
                 <td className="text">
                   <span className={o.status === "REJECTED" ? "loss" : ""}>{STATUS[o.status]}</span>
                   {o.reason && <small>{o.reason}</small>}
@@ -235,7 +327,7 @@ function Algos({ rows, instruments, onCancel }: {
   onCancel: (id: string) => void;
 }) {
   if (!rows.length) {
-    return <p className="empty">Nothing here yet. Choose TWAP or iceberg under Execution in the ticket.</p>;
+    return <p className="empty">Nothing here yet. Choose TWAP or iceberg under Execution in the ticket, or Protect on a position.</p>;
   }
   return (
     <table>
@@ -247,7 +339,8 @@ function Algos({ rows, instruments, onCancel }: {
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ algo, ends_at, filled_quantity, average_price, child_orders, cost_usd }) => {
+        {rows.map((view) => {
+          const { algo, ends_at, filled_quantity, average_price, child_orders, cost_usd } = view;
           const r = algo.request;
           const i = instruments.get(r.symbol);
           if (!i) return null;
@@ -259,9 +352,9 @@ function Algos({ rows, instruments, onCancel }: {
               <td className="text"><SideTag side={r.side} instrument={i} /></td>
               <td className="text"><strong>{r.symbol}</strong></td>
               <td className="text">
-                {r.strategy === "TWAP"
-                  ? `TWAP, ${r.slices} slices until ${time(ends_at!)}`
-                  : `Iceberg, ${quantity(r.display_quantity!)} at a time`}
+                {r.strategy === "TWAP" && `TWAP, ${r.slices} slices until ${time(ends_at!)}`}
+                {r.strategy === "ICEBERG" && `Iceberg, ${quantity(r.display_quantity!)} at a time`}
+                {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
               </td>
               <td>{quantity(r.quantity)}</td>

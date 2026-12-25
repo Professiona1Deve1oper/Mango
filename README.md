@@ -58,7 +58,9 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   duplicate fills and with fills that cross a cancel.
 - `algos.py` works large orders in pieces: TWAP spreads an order evenly over a period,
   and an iceberg shows only part of its size at a time. A restart stops them, rather
-  than have them rush to catch up.
+  than have them rush to catch up. An exit closes a position at a target, a stop or a
+  trailing stop, and carries on after a restart. Stops are watched by Mango, not by the
+  venue, so they only work while the server is running.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
   how far a limit is through the market, and stale prices. Limits are changed
   on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
