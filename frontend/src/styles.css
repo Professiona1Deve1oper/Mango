@@ -163,5 +163,5 @@ progress::-moz-progress-bar { background: var(--text); }
 .quotes .best.buy { border-color: var(--buy); }
 .quotes .best.sell { border-color: var(--sell); }
 .blotter tr > td:last-child:has(.action) { position: sticky; right: 0; background: var(--surface); }
-.blotter th, .blotter td { padding-left: 8px; padding-right: 8px; }
+.blotter th, .blotter td { padding-left: 6px; padding-right: 6px; }
 .blotter th:first-child, .blotter td:first-child { padding-left: 16px; }
