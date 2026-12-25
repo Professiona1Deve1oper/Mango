@@ -10,7 +10,7 @@ simulated money.
 
 | Product | What is specific to it |
 |---|---|
-| Stocks | Per-share fees |
+| Stocks | Twelve large US stocks and ETFs, per-share fees |
 | Options | Chains by strike and expiry, priced from the underlying stock, with implied volatility and Greeks |
 | Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
 | Bonds | US Treasuries, ordered by price or by yield, or by asking dealers for quotes, with accrued interest and DV01 |

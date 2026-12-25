@@ -19,11 +19,15 @@ const COLUMNS = ["Vega", "Theta", "Delta", "Implied vol", "Bid", "Ask"];
 
 /** Calls on the left, puts on the right, one row per strike. */
 export function OptionChain({ options, listed, selected, onPick }: Props) {
-  const chains = [...new Set(options.map(({ i }) => `${i.underlying} ${i.expiry}`))];
   const current = options.find(({ i }) => i.symbol === selected)?.i;
-  const [picked, setPicked] = useState(current ? `${current.underlying} ${current.expiry}` : chains[0]);
-  const chain = chains.includes(picked!) ? picked : chains[0];
-  const shown = options.filter(({ i }) => `${i.underlying} ${i.expiry}` === chain);
+  const [stock, setStock] = useState(current?.underlying ?? null);
+  const [expiry, setExpiry] = useState(current?.expiry ?? null);
+  const stocks = [...new Set(options.map(({ i }) => i.underlying))];
+  const shownStock = stocks.includes(stock) ? stock : stocks[0];
+  const ofStock = options.filter(({ i }) => i.underlying === shownStock);
+  const expiries = [...new Set(ofStock.map(({ i }) => i.expiry))].sort();
+  const shownExpiry = expiries.includes(expiry) ? expiry : expiries[0];
+  const shown = ofStock.filter(({ i }) => i.expiry === shownExpiry);
   const strikes = [...new Set(shown.map(({ i }) => Number(i.strike)))].sort((a, b) => a - b);
   const underlying = listed.find(({ i }) => i.symbol === shown[0]?.i.underlying);
   if (!underlying) return null;
@@ -59,15 +63,17 @@ export function OptionChain({ options, listed, selected, onPick }: Props) {
 
   return (
     <>
-      <div className="chains" role="group" aria-label="Option chain">
-        {chains.map((c) => {
-          const [name, expiry] = c.split(" ") as [string, string];
-          return (
-            <button key={c} className="action" aria-pressed={c === chain} onClick={() => setPicked(c)}>
-              {name} {day(expiry)}
-            </button>
-          );
-        })}
+      <div className="chains">
+        <div role="group" aria-label="Stock">
+          {stocks.map((s) => (
+            <button key={s} className="action" aria-pressed={s === shownStock} onClick={() => setStock(s)}>{s}</button>
+          ))}
+        </div>
+        <div role="group" aria-label="Expiry">
+          {expiries.map((e) => (
+            <button key={e} className="action" aria-pressed={e === shownExpiry} onClick={() => setExpiry(e)}>{day(e!)}</button>
+          ))}
+        </div>
         <span className="muted">{underlying.i.symbol} is at {price(spot, underlying.i)}</span>
       </div>
       <table className="chain">

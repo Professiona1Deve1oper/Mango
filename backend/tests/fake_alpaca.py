@@ -15,7 +15,8 @@ class FakeAlpaca(httpx.AsyncBaseTransport):
     def __init__(self, stocks=None, fills=True):
         # Symbol to (bid, ask). Options are quoted when asked about.
         self.stocks = stocks or {"AAPL": ("270.10", "270.12"), "MSFT": ("500.00", "500.05"),
-                                 "SPY": ("690.00", "690.02")}  # fmt: skip
+                                 "SPY": ("690.00", "690.02"), "NVDA": ("180.00", "180.02"),
+                                 "TSLA": ("400.00", "400.10"), "QQQ": ("610.00", "610.02")}  # fmt: skip
         self.options = {}
         self.fills = fills  # whether orders that can trade do so at once
         self.orders = {}

@@ -223,7 +223,8 @@ class Simulation:
         self.engine = Engine(
             self.listed, self.venues | {a: broker.venue for a in at_broker}, store=self.store
         )
-        # The stocks whose real price is still awaited. Options are listed around it.
+        # Stocks with options whose real price is still awaited. The options are listed
+        # around it, so they are not priced until then.
         self._awaited = set(OPTION_STRIKE_STEP) if broker else set()
         if broker:
             broker.attach(self._broker_tag(), self._held_at_broker)
@@ -322,7 +323,7 @@ class Simulation:
                 held = self.engine.needs_quotes(set())
                 at_broker = {
                     s for s in at_broker
-                    if s in held or instruments[s].asset_class is AssetClass.EQUITY
+                    if s in held or instruments[s].underlying not in self._awaited
                 }  # fmt: skip
             real = self._broker_quotes(at_broker)
         # Catalogue order, so the screen does not shuffle.
@@ -332,21 +333,22 @@ class Simulation:
         self.engine.on_quotes(quotes)
         if new:  # before anything can trade on it, as a position needs a price
             self._save_broker_quotes()
-        if self._awaited and self._awaited <= self.market.real:
-            self._start_on_real_prices()
+        if arrived := self._awaited & self.market.real:
+            self._start_on_real_prices(arrived)
         if next(self._ticks) % CHART_EVERY == 0:
             for q in quotes:
                 self.history[q.symbol].append((int(q.ts.timestamp() * 1000), float(q.mid)))
         for quote in simulated:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
 
-    def _start_on_real_prices(self) -> None:
-        """List options around the real stock prices, now that they are known."""
-        self._awaited = set()
+    def _start_on_real_prices(self, arrived: set[str]) -> None:
+        """List options around the real prices of these stocks, now that they are known."""
+        self._awaited -= arrived
         self._relist()
         self.engine.relist(self.listed)
-        if self._never_priced:
-            # The day's changes start here, not from the made-up starting prices.
+        if self._never_priced and "SPY" in arrived:
+            # The simulated S&P future has just jumped to follow it. The day's
+            # changes start here, not from the made-up starting prices.
             self.engine.opening_mids = {s: q.mid for s, q in self.engine.quotes.items()}
 
     def _load_closed_days(self) -> list[tuple[date, Account]]:

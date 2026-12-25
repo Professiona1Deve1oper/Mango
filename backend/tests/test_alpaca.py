@@ -107,6 +107,24 @@ async def test_alpaca_ends_day_orders_itself():
 
 
 @run
+async def test_one_missing_price_does_not_hold_up_other_options():
+    fake = FakeAlpaca()
+    nvda = fake.stocks.pop("NVDA")
+    p = await Paper(fake).start()
+
+    def priced(stock):
+        return [s for s in p.engine.quotes if s.startswith(f"{stock} ")]
+
+    assert priced("AAPL") and priced("SPY") and not priced("NVDA")
+    before = dict(p.engine.opening_mids)
+    fake.stocks["NVDA"] = nvda
+    for _ in range(3):
+        await p.step()
+    assert any(" 180C" in s for s in priced("NVDA"))
+    assert before.items() <= p.engine.opening_mids.items()
+
+
+@run
 async def test_other_products_stay_simulated():
     p = await Paper().start()
     order = p.send("BUY", 1000, "EUR/USD")
@@ -260,6 +278,18 @@ async def test_amend_that_loses_to_a_fill():
     p.fake.fill(p.fake.last, 100, "270.00")
     await p.step()
     assert (order.status, p.held(), len(p.fake.orders)) == ("FILLED", 100, 1)
+
+
+@run
+async def test_reducing_an_order_below_what_has_just_filled():
+    p = await Paper(FakeAlpaca(fills=False)).start()
+    order = p.send("BUY", 100, type="LIMIT", limit_price="270.00")
+    await p.step()
+    p.engine.amend(order.id, AmendRequest(quantity=20))
+    p.fake.fill(p.fake.last, 60, "270.00")
+    await p.step()
+    assert (order.status, order.quantity, order.filled_quantity) == ("FILLED", 60, 60)
+    assert (p.held(), len(p.fake.orders)) == (60, 1)
 
 
 @run

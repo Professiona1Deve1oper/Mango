@@ -15,11 +15,13 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from . import dates, pricing
 from .analytics import RISK_FREE_RATE, years_to
 from .domain import AssetClass, Instrument, Quote
-from .instruments import START_PRICES, START_YIELDS
+from .instruments import START_PRICES, START_YIELDS, STOCKS
 
-STEP_VOL = {"AAPL": 2e-4, "MSFT": 2e-4, "SPY": 1e-4, "CL": 3e-4,
+STEP_VOL = {"AAPL": 2e-4, "AMZN": 2e-4, "GOOGL": 2e-4, "JPM": 1.5e-4, "META": 2.5e-4,
+            "MSFT": 2e-4, "NVDA": 3.5e-4, "TSLA": 4e-4, "XOM": 1.5e-4,
+            "IWM": 1.4e-4, "QQQ": 1.3e-4, "SPY": 1e-4, "CL": 3e-4,
             "EUR/USD": 5e-5, "GBP/USD": 5e-5, "USD/JPY": 6e-5}  # fmt: skip
-OPTION_VOL = {"AAPL": 0.27, "SPY": 0.16}
+OPTION_VOL = {"AAPL": 0.27, "NVDA": 0.45, "TSLA": 0.55, "QQQ": 0.20, "SPY": 0.16}
 START_REPO = {"REPO GC O/N": 3.70, "REPO GC 1W": 3.68, "REPO GC 1M": 3.64, "REPO 10Y O/N": 3.35}
 
 # (half spread in ticks, typical size at the best price in lots)
@@ -70,7 +72,7 @@ class SimulatedMarket:
         for symbol, vol in STEP_VOL.items():
             if symbol in self._real:
                 continue
-            shared = market if symbol in ("AAPL", "MSFT", "SPY") else gauss(0, 1)
+            shared = market if symbol in STOCKS else gauss(0, 1)
             self._prices[symbol] *= math.exp(vol * (0.7 * shared + 0.7 * gauss(0, 1)))
         parallel = gauss(0, 0.0012)
         for tenor in self._yields:

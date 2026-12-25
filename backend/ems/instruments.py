@@ -25,17 +25,29 @@ from .domain import AssetClass, Instrument
 MONTH_CODES = "FGHJKMNQUVXZ"
 
 # Starting levels for the simulated market. Illustrative, not real prices.
+STOCKS = {
+    "AAPL": ("Apple", 230.0),
+    "AMZN": ("Amazon", 220.0),
+    "GOOGL": ("Alphabet", 190.0),
+    "JPM": ("JPMorgan Chase", 250.0),
+    "META": ("Meta Platforms", 620.0),
+    "MSFT": ("Microsoft", 430.0),
+    "NVDA": ("Nvidia", 140.0),
+    "TSLA": ("Tesla", 350.0),
+    "XOM": ("Exxon Mobil", 110.0),
+    "IWM": ("Russell 2000 ETF", 225.0),
+    "QQQ": ("Nasdaq-100 ETF", 520.0),
+    "SPY": ("S&P 500 ETF", 600.0),
+}
 START_PRICES = {
-    "AAPL": 230.0,
-    "MSFT": 430.0,
-    "SPY": 600.0,
+    **{symbol: price for symbol, (_, price) in STOCKS.items()},
     "CL": 70.0,
     "EUR/USD": 1.08,
     "GBP/USD": 1.27,
     "USD/JPY": 150.0,
 }
 START_YIELDS = {2: 3.50, 5: 3.65, 10: 4.05, 30: 4.65}
-OPTION_STRIKE_STEP = {"AAPL": 5, "SPY": 10}
+OPTION_STRIKE_STEP = {"AAPL": 5, "NVDA": 5, "TSLA": 10, "QQQ": 10, "SPY": 10}
 STRIKES_EACH_SIDE = 2
 OPTION_EXPIRIES = 2
 
@@ -70,7 +82,7 @@ def build_catalog(
     """What can be traded today. Option strikes are centred on `prices`."""
     items: list[Instrument] = []
 
-    for symbol, name in (("AAPL", "Apple"), ("MSFT", "Microsoft"), ("SPY", "S&P 500 ETF")):
+    for symbol, (name, _) in STOCKS.items():
         items.append(
             Instrument(symbol, name, AssetClass.EQUITY, D("0.01"), D(1), D(1), "shares")
         )

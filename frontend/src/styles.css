@@ -152,7 +152,8 @@ progress::-moz-progress-bar { background: var(--text); }
 .alerts input { width: 100px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
 .notices { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
 .notices > div { display: flex; justify-content: space-between; align-items: start; gap: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5); }
-.chains { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px 4px; }
+.chains { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 8px 16px 4px; }
+.chains div { display: flex; flex-wrap: wrap; gap: 6px; }
 .chains [aria-pressed="true"] { background: var(--text); color: var(--page); border-color: var(--text); }
 .chain th, .chain td { padding: 4px 8px; }
 .chain .strike { text-align: center; }
@@ -166,6 +167,9 @@ progress::-moz-progress-bar { background: var(--text); }
 .quotes .best.buy { border-color: var(--buy); }
 .quotes .best.sell { border-color: var(--sell); }
 @media (min-width: 900px) {
+  /* One line for each instrument, so that more of them fit. */
+  .instrument { display: flex; align-items: baseline; gap: 10px; }
+  .instrument strong { min-width: 52px; }
   .blotter tr > td:last-child:has(.action) { position: sticky; right: 0; background: var(--surface); }
 }
 .blotter th, .blotter td { padding-left: 6px; padding-right: 6px; }
