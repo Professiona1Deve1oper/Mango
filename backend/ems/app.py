@@ -34,6 +34,7 @@ from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequ
 from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
 from .market_data import SimulatedMarket
+from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
 from .store import Store
 from .stress import SCENARIOS, Shock, StressResult
@@ -88,12 +89,17 @@ class Snapshot:
     settlements: list[Settlement]
     algos: list[AlgoView]
     alerts: list[Alert]
+    rfqs: list[Rfq]
     limits: RiskLimits
     usage: Usage
     stress: list[StressResult]
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
     trade_date: date  # instruments change when this does
+
+
+class AcceptQuote(BaseModel):
+    dealer: str
 
 
 class KillSwitch(BaseModel):
@@ -145,6 +151,7 @@ class Simulation:
         self.engine = Engine(self.listed, self.venues, store=self.store)
         self.algos = AlgoManager(self.engine)
         self.alerts = AlertBook(self.store)
+        self.rfqs = RfqDesk(self.engine, seed)
         # Mid prices for the chart, as (milliseconds, price). Not kept over a restart.
         self.history: defaultdict[str, deque[tuple[int, float]]] = defaultdict(
             lambda: deque(maxlen=CHART_POINTS)
@@ -170,6 +177,7 @@ class Simulation:
         self._update_quotes()
         self.algos.tick()
         self.alerts.tick(self.engine.quotes)
+        self.rfqs.tick()
 
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
@@ -239,6 +247,7 @@ class Simulation:
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views()[:HISTORY],
             alerts=self.alerts.alerts[::-1],
+            rfqs=self.rfqs.recent(),
             limits=e.limits,
             usage=e.risk_usage(),
             stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
@@ -364,6 +373,34 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
             raise HTTPException(404, "Unknown algorithm") from None
         await publish()
         return algo
+
+    @app.post("/api/rfqs")
+    async def ask_dealers(request: RfqRequest) -> Rfq:
+        try:
+            rfq = simulation.rfqs.ask(request)
+        except RfqRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        await publish()
+        return rfq
+
+    @app.post("/api/rfqs/{rfq_id}/accept")
+    async def accept_quote(rfq_id: str, body: AcceptQuote) -> Order:
+        try:
+            order = simulation.rfqs.accept(rfq_id, body.dealer)
+        except UnknownRfq:
+            raise HTTPException(404, "Unknown request") from None
+        except RfqRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        await publish()
+        return order
+
+    @app.post("/api/rfqs/{rfq_id}/cancel", status_code=204)
+    async def cancel_rfq(rfq_id: str) -> None:
+        try:
+            simulation.rfqs.cancel(rfq_id)
+        except UnknownRfq:
+            raise HTTPException(404, "Unknown request") from None
+        await publish()
 
     @app.post("/api/alerts")
     async def add_alert(request: AlertRequest) -> Alert:

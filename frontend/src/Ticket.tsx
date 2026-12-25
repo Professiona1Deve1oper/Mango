@@ -9,6 +9,7 @@ import {
   type OrderRequest,
   type OrderType,
   post,
+  type Rfq,
   type Side,
   type Strategy,
   type TimeInForce,
@@ -26,18 +27,19 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
 };
 
 /** Exits are set up from a position instead. */
-type TicketStrategy = Exclude<Strategy, "EXIT"> | "NONE";
+type TicketStrategy = Exclude<Strategy, "EXIT"> | "RFQ" | "NONE";
 
 interface Props {
   instrument: Instrument;
   row: MarketRow;
   initialSide: Side;
   initialQuantity?: string;
+  rfqs: Rfq[];
   disabled: string | undefined;
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, rfqs, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
   const [type, setType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
@@ -50,10 +52,14 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [rfqId, setRfqId] = useState<string>();
   const unanswered = useRef<{ body: string; id: string }>(undefined);
 
   const isRepo = i.asset_class === "REPO";
   const isRate = isRepo || i.asset_class === "YIELD";
+  const canAsk = i.asset_class === "BOND" || isRepo;
+  const asking = strategy === "RFQ";
+  const rfq = rfqs.find((r) => r.id === rfqId);
   const canStop = i.asset_class !== "BOND" && !isRepo;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
@@ -67,6 +73,11 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
 
   function pickStrategy(next: TicketStrategy) {
     setStrategy(next);
+    if (next === "RFQ") {
+      setType("MARKET");
+      setLevel("");
+      return;
+    }
     // An iceberg rests at a limit; no algorithm uses stops or yields.
     if (next === "ICEBERG" && type !== "LIMIT") {
       setType("LIMIT");
@@ -86,6 +97,18 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (asking) {
+      setBusy(true);
+      setResult(undefined);
+      try {
+        setRfqId((await post<Rfq>("/api/rfqs", { symbol: i.symbol, side, quantity })).id);
+      } catch (error) {
+        setResult({ ok: false, text: (error as Error).message });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const algo: AlgoRequest | undefined =
       strategy === "NONE"
         ? undefined
@@ -148,7 +171,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
         ))}
       </div>
 
-      <label>
+      {!asking && <label>
         <span>Order type</span>
         <select value={type} onChange={(e) => {
           const next = e.target.value as OrderType;
@@ -159,7 +182,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
           <option value="LIMIT">Limit</option>
           {canStop && strategy === "NONE" && <option value="STOP">Stop</option>}
         </select>
-      </label>
+      </label>}
 
       <label>
         <span>Quantity <em>{i.quantity_unit}</em></span>
@@ -199,6 +222,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
           <option value="NONE">Send now</option>
           <option value="TWAP">Spread over time (TWAP)</option>
           <option value="ICEBERG">Hide the full size (iceberg)</option>
+          {canAsk && <option value="RFQ">Ask dealers for quotes (RFQ)</option>}
         </select>
       </label>
 
@@ -266,10 +290,58 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, disab
       </dl>
 
       <button className={`submit ${side.toLowerCase()}`} disabled={busy || !!disabled}>
-        {disabled ?? `${sideLabel(side, i)} ${quantity ? formatQuantity(quantity) : ""} ${i.symbol}`}
+        {disabled ??
+          (asking
+            ? "Ask dealers"
+            : `${sideLabel(side, i)} ${quantity ? formatQuantity(quantity) : ""} ${i.symbol}`)}
       </button>
       {result && <p role="status" className={result.ok ? "result" : "result loss"}>{result.text}</p>}
+      {rfq && (
+        <Quotes rfq={rfq} instrument={i} disabled={!!disabled}
+          onResult={(next) => { setResult(next); setRfqId(undefined); }} />
+      )}
     </form>
+  );
+}
+
+function Quotes({ rfq, instrument: i, disabled, onResult }: {
+  rfq: Rfq;
+  instrument: Instrument;
+  disabled: boolean;
+  onResult: (result: { ok: boolean; text: string }) => void;
+}) {
+  const { side, quantity } = rfq.request;
+  const unit = i.asset_class === "REPO" ? "%" : "";
+  const secondsLeft = (until: string) => Math.max(Math.ceil((Date.parse(until) - Date.now()) / 1000), 0);
+
+  async function trade(dealer: string) {
+    try {
+      onResult(describe(await post<Order>(`/api/rfqs/${rfq.id}/accept`, { dealer }), i));
+    } catch (error) {
+      onResult({ ok: false, text: (error as Error).message });
+    }
+  }
+
+  return (
+    <section className="quotes" aria-label="Dealer quotes">
+      <header>
+        <span>
+          {sideLabel(side, i)} {formatQuantity(quantity)}
+        </span>
+        <span className="muted">
+          {rfq.status === "OPEN" ? `${secondsLeft(rfq.expires_at)}s left` : "This request has ended"}
+        </span>
+      </header>
+      {rfq.status === "OPEN" && !rfq.quotes.length && <p className="muted">Waiting for dealers…</p>}
+      {rfq.quotes.map((q, n) => (
+        <button key={q.dealer} type="button" className={n === 0 ? `action best ${side.toLowerCase()}` : "action"}
+          disabled={disabled} onClick={() => trade(q.dealer)}>
+          <span>{q.dealer}{n === 0 && ", best"}</span>
+          <strong>{price(q.price, i)}{unit}</strong>
+          <span>{secondsLeft(q.expires_at)}s</span>
+        </button>
+      ))}
+    </section>
   );
 }
 

@@ -11,7 +11,7 @@ orders are sent, and no accounts or API keys are needed.
 | Stocks | Per-share fees |
 | Options | Chains by strike and expiry, priced from the underlying stock, with implied volatility and Greeks |
 | Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
-| Bonds | US Treasuries, ordered by price or by yield, with accrued interest and DV01 |
+| Bonds | US Treasuries, ordered by price or by yield, or by asking dealers for quotes, with accrued interest and DV01 |
 | Repo | Borrow or lend cash by rate and term, with interest, collateral and haircut |
 | Yields | Live Treasury yield curve, and 10-year yield futures |
 | Forex | Spot pairs, with P&L converted to USD |
@@ -61,6 +61,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   than have them rush to catch up. An exit closes a position at a target, a stop or a
   trailing stop, and carries on after a restart. Stops are watched by Mango, not by the
   venue, so they only work while the server is running.
+- `rfq.py` asks simulated dealers for quotes in bonds and repo. Quotes are firm for a few
+  seconds, and the trade still goes through the risk checks.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
   how far a limit is through the market, and stale prices. Limits are changed
   on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.

@@ -156,3 +156,9 @@ progress::-moz-progress-bar { background: var(--text); }
 .chain .itm { background: #1e2126; }
 .chain .picked { background: #33383f; }
 .chain .quote { min-width: 60px; }
+.quotes { display: grid; gap: 6px; }
+.quotes header { display: flex; justify-content: space-between; }
+.quotes button { display: grid; grid-template-columns: 1fr auto 32px; gap: 10px; padding: 7px 10px; text-align: left; font-variant-numeric: tabular-nums; }
+.quotes button span:last-child { text-align: right; }
+.quotes .best.buy { border-color: var(--buy); }
+.quotes .best.sell { border-color: var(--sell); }

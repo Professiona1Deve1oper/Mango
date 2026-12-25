@@ -126,8 +126,14 @@ class Engine:
         for entry in self.store.ledger():
             self._book(entry)
         self._ids = itertools.count(len(self.orders) + 1)
+        self._venues_by_name: dict[str, Venue] = {}
         for venue in venues.values():
-            venue.connect(self.on_report)
+            self.add_venue(venue)
+
+    def add_venue(self, venue: Venue) -> None:
+        """Connect a venue that orders are sent to by name."""
+        self._venues_by_name[venue.name] = venue
+        venue.connect(self.on_report)
 
     def resume(self) -> None:
         """Hand orders left open by the last run back to their venues."""
@@ -190,7 +196,7 @@ class Engine:
         self._new_entries.append(entry)
 
     def _venue_for(self, order: Order) -> Venue:
-        return self._venues[self.instruments[order.symbol].asset_class]
+        return self._venues_by_name[order.venue]
 
     # --- Market data ---
 
@@ -207,11 +213,14 @@ class Engine:
 
     # --- Orders ---
 
-    def submit(self, request: OrderRequest, algo_id: str | None = None) -> Order:
+    def submit(
+        self, request: OrderRequest, algo_id: str | None = None, venue: str | None = None
+    ) -> Order:
         """Enter an order. A failed check returns a REJECTED order, on the record.
 
         Resending the same request with the same client_order_id returns the
         original order, so a retry after a lost response cannot trade twice.
+        Orders go to the usual venue for the product unless one is named.
         """
         if known := self._requests.get(request.client_order_id):
             original, order = known
@@ -220,6 +229,7 @@ class Engine:
             return order
 
         order = self._make_order(request, f"O{next(self._ids):06d}", algo_id)
+        order.venue = venue or order.venue
         before = self._worst_case_positions()
         self._requests[request.client_order_id] = (request, order)
         self.orders[order.id] = order
@@ -232,16 +242,16 @@ class Engine:
                 self._reject(order, reason)
             return order
 
-        venue = self._venue_for(order)
+        destination = self._venue_for(order)
         with self._saving():
             # On record before it leaves, so a crash cannot leave a live order
             # that we know nothing about.
             self._save()
             try:
-                venue.submit(order)
+                destination.submit(order)
             except Exception:
-                log.exception("Could not route %s to %s", order.id, venue.name)
-                self._reject(order, f"Could not send to {venue.name}")
+                log.exception("Could not route %s to %s", order.id, destination.name)
+                self._reject(order, f"Could not send to {destination.name}")
         return order
 
     def why_not(self, request: OrderRequest) -> str | None:

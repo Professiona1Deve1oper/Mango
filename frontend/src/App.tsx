@@ -80,7 +80,7 @@ export function App() {
           selected={instrument.symbol}
           position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} alerts={snapshot.alerts} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
-          initialQuantity={pick.quantity}
+          initialQuantity={pick.quantity} rfqs={snapshot.rfqs}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
           onClose={(p) => {

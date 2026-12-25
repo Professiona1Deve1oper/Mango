@@ -206,6 +206,15 @@ export interface Alert {
   reached_at: string | null;
 }
 
+export interface Rfq {
+  id: string;
+  request: { symbol: string; side: Side; quantity: Decimal };
+  expires_at: string;
+  status: "OPEN" | "TRADED" | "REJECTED" | "EXPIRED" | "CANCELED";
+  /** Best first. */
+  quotes: { dealer: string; price: Decimal; expires_at: string }[];
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -225,6 +234,7 @@ export interface Snapshot {
   settlements: Settlement[];
   algos: AlgoView[];
   alerts: Alert[];
+  rfqs: Rfq[];
   limits: RiskLimits;
   usage: Usage;
   stress: StressResult[];
