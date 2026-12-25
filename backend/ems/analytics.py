@@ -16,6 +16,9 @@ class Analytics:
     # USD per unit of quantity
     exposure: Decimal
     dv01: Decimal = ZERO
+    # The part of the exposure that moves like stocks: all of a share or a stock
+    # index future, and delta times the shares for an option.
+    stock_delta: Decimal = ZERO
     # Bonds
     yield_pct: float | None = None
     # Options, per share of the underlying
@@ -95,6 +98,7 @@ def analyse(i: Instrument, quotes: Mapping[str, Quote]) -> Analytics | None:
                 # The full underlying value, not the premium: a short option can
                 # lose far more than the premium received.
                 exposure=underlying.mid * i.multiplier * fx,
+                stock_delta=underlying.mid * i.multiplier * fx * Decimal(value.delta),
                 implied_vol=vol * 100,
                 delta=value.delta,
                 gamma=value.gamma,
@@ -115,4 +119,10 @@ def analyse(i: Instrument, quotes: Mapping[str, Quote]) -> Analytics | None:
             # Borrowing at a fixed rate gains when rates rise.
             return Analytics(exposure=fx, dv01=-repo_year_fraction_left(i) / 10_000)
         case _:
-            return Analytics(exposure=quote.mid * i.multiplier * fx, dv01=i.fixed_dv01 or ZERO)
+            exposure = quote.mid * i.multiplier * fx
+            is_stock = i.asset_class is AssetClass.EQUITY or i.symbol.startswith("ES")
+            return Analytics(
+                exposure=exposure,
+                dv01=i.fixed_dv01 or ZERO,
+                stock_delta=exposure if is_stock else ZERO,
+            )

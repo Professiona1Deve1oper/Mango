@@ -22,6 +22,12 @@ def test_option_premium_and_underlying_exposure(desk):
     desk.quote(call, 9.95, 10)
     p = desk.position(call)
     assert p.exposure == -3 * 100 * 230
+    # Hedged once enough stock is held to offset the option's delta.
+    delta = desk.engine.analytics[call].delta
+    assert p.stock_delta == pytest.approx(p.exposure * D(delta))
+    desk.send("BUY", round(300 * delta), "AAPL")
+    views = desk.engine.position_views()
+    assert abs(desk.engine.account(views).stock_delta) < 230
     assert p.unrealized == pytest.approx(D(3 * 100) * (D(12) - D("9.975")))
 
 

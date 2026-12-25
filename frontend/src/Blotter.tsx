@@ -110,7 +110,7 @@ function Positions({ rows, instruments, algos, onClose }: {
       <thead>
         <tr>
           <th className="text">Instrument</th><th>Quantity</th><th>Average</th><th>Mark</th>
-          <th>Unrealized</th><th>Realized</th><th>Interest</th><th>Fees</th><th>Exposure</th><th>DV01</th><th />
+          <th>Unrealized</th><th>Realized</th><th>Interest</th><th>Fees</th><th>Exposure</th><th>Stock delta</th><th>DV01</th><th />
         </tr>
       </thead>
       <tbody>
@@ -133,6 +133,7 @@ function Positions({ rows, instruments, algos, onClose }: {
               <td className={tone(p.carry)}>{pnl(p.carry)}</td>
               <td>{money(p.commission, 2)}</td>
               <td>{money(p.exposure)}</td>
+              <td>{Number(p.stock_delta) ? money(p.stock_delta) : ""}</td>
               <td>{Number(p.dv01) ? money(p.dv01, 2) : ""}</td>
               <td>
                 {!flat && i.asset_class !== "REPO" && (
@@ -152,7 +153,7 @@ function Positions({ rows, instruments, algos, onClose }: {
             </tr>
             {protecting === p.symbol && !exit && !flat && (
               <tr>
-                <td colSpan={11}>
+                <td colSpan={12}>
                   <ProtectForm position={p} instrument={i} onDone={() => setProtecting(undefined)} />
                 </td>
               </tr>

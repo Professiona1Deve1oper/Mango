@@ -82,6 +82,8 @@ Conventions worth knowing:
   and receives it.
 - Bond prices exclude accrued interest. Bond and repo interest is shown on its own, and
   counts towards P&L day by day.
+- Stock delta is how much stock a position behaves like: buying 50 shares hedges an option
+  with a delta of −0.50 on 100 shares.
 - An order's cost compares its fills with the mid price when it was entered. An
   algorithm's cost is measured from when it started.
 - DV01 is the USD gain when yields fall by 0.01%.

@@ -246,7 +246,7 @@ class Simulation:
             positions=views,
             account=account,
             settlements=e.settlements[: -HISTORY - 1 : -1],
-            algos=self.algos.views()[:HISTORY],
+            algos=self.algos.views(HISTORY),
             alerts=self.alerts.alerts[::-1],
             rfqs=self.rfqs.recent(),
             limits=e.limits,

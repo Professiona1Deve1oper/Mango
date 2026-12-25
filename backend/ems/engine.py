@@ -69,6 +69,7 @@ class PositionView:
     carry: Decimal
     commission: Decimal
     exposure: Decimal
+    stock_delta: Decimal  # how a move in stocks reaches it, as USD of stock held
     dv01: Decimal
 
 
@@ -81,6 +82,7 @@ class Account:
     commission: Decimal
     gross_exposure: Decimal  # excludes repo
     net_dv01: Decimal
+    stock_delta: Decimal
     repo_borrowed: Decimal
     repo_lent: Decimal
 
@@ -106,6 +108,7 @@ class Engine:
         self.analytics: dict[str, an.Analytics] = {}
         self.opening_mids: dict[str, Decimal] = {}
         self.orders: dict[str, Order] = {}
+        self._open: dict[str, Order] = {}  # those still working, for speed
         self.fills: list[Fill] = []
         self.settlements: list[Settlement] = []
         self.positions: dict[str, Position] = {}
@@ -122,6 +125,8 @@ class Engine:
         self._save_depth = 0
         for order, request in self.store.orders():
             self.orders[order.id] = order
+            if order.status.is_open:
+                self._open[order.id] = order
             self._requests[order.client_order_id] = (request, order)
         for entry in self.store.ledger():
             self._book(entry)
@@ -395,7 +400,7 @@ class Engine:
         return stress.run(name, shock, self.positions.values(), self.quotes, self.analytics)
 
     def open_orders(self) -> list[Order]:
-        return [o for o in self.orders.values() if o.status.is_open]
+        return list(self._open.values())
 
     def _check(
         self, order: Order, before: risk.WorstCase, after: risk.WorstCase
@@ -671,7 +676,10 @@ class Engine:
 
     def _record(self, order: Order, status: OrderStatus, text: str) -> None:
         order.status = status
-        if not status.is_open:
+        if status.is_open:
+            self._open[order.id] = order
+        else:
+            self._open.pop(order.id, None)
             order.amendment = None
         order.events.append(OrderEvent(now(), status, text))
         self._changed_orders[order.id] = order
@@ -696,6 +704,7 @@ class Engine:
                     carry=p.carry() * fx,
                     commission=p.commission * fx,
                     exposure=p.quantity * values.exposure if values else ZERO,
+                    stock_delta=p.quantity * values.stock_delta if values else ZERO,
                     dv01=p.quantity * values.dv01 if values else ZERO,
                 )
             )
@@ -721,6 +730,7 @@ class Engine:
             commission=commission,
             gross_exposure=total(abs(v.exposure) for v in views if not is_repo(v)),
             net_dv01=total(v.dv01 for v in views),
+            stock_delta=total(v.stock_delta for v in views),
             repo_borrowed=total(e for e in repo if e > 0),
             repo_lent=-total(e for e in repo if e < 0),
         )

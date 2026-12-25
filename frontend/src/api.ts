@@ -104,6 +104,7 @@ export interface Position {
   carry: Decimal;
   commission: Decimal;
   exposure: Decimal;
+  stock_delta: Decimal;
   dv01: Decimal;
 }
 
@@ -228,6 +229,7 @@ export interface Snapshot {
     commission: Decimal;
     gross_exposure: Decimal;
     net_dv01: Decimal;
+    stock_delta: Decimal;
     repo_borrowed: Decimal;
     repo_lent: Decimal;
   };

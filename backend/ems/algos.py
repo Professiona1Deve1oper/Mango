@@ -189,10 +189,12 @@ class AlgoManager:
                 log.exception("%s failed", algo.id)
                 self._finish(algo, AlgoStatus.STOPPED, "Internal error")
 
-    def views(self) -> list[AlgoView]:
-        """Newest first."""
+    def views(self, most: int = 100) -> list[AlgoView]:
+        """Newest first, always including those still running."""
         views = []
-        for algo in reversed(self._algos.values()):
+        for n, algo in enumerate(reversed(self._algos.values())):
+            if n >= most and algo.status is not AlgoStatus.RUNNING:
+                continue
             children = self._children[algo.id]
             filled = self._filled(algo)
             cost = sum(

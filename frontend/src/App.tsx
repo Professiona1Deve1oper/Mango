@@ -41,6 +41,7 @@ export function App() {
     ["Today", pnl(snapshot.days[0]!.net_pnl), tone(snapshot.days[0]!.net_pnl)],
     ["Total P&L", pnl(account.net_pnl), tone(account.net_pnl)],
     ["Gross exposure", money(account.gross_exposure)],
+    ["Stock delta", money(account.stock_delta)],
     ["Net DV01", money(account.net_dv01)],
     ["Repo borrowed", money(account.repo_borrowed)],
     ["Repo lent", money(account.repo_lent)],
