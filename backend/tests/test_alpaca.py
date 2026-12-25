@@ -293,6 +293,36 @@ async def test_reducing_an_order_below_what_has_just_filled():
 
 
 @run
+async def test_restart_while_reducing_below_what_has_filled():
+    store, fake = Store(), FakeAlpaca(fills=False)
+    p = await Paper(fake, store).start()
+    order = p.send("BUY", 100, type="LIMIT", limit_price="270.00")
+    await p.step()
+    p.engine.amend(order.id, AmendRequest(quantity=20))
+    await p.broker.venue.stop()  # before the amendment reaches Alpaca
+    fake.fill(fake.last, 60, "270.00")
+    p = await Paper(fake, store).start()
+    order = p.engine.orders[order.id]
+    assert (order.status, order.quantity, order.filled_quantity) == ("FILLED", 60, 60)
+    assert p.held() == fake.positions["AAPL"] == 60  # counted once
+
+
+@run
+async def test_a_lost_cancel_is_asked_for_again():
+    p = await Paper(FakeAlpaca(fills=False)).start()
+    order = p.send("BUY", 100, type="LIMIT", limit_price="270.00")
+    await p.step()
+    p.fake.slow_cancel = True
+    p.engine.amend(order.id, AmendRequest(quantity=50))
+    await asyncio.sleep(0.01)
+    p.fake.slow_cancel = False
+    p.fake.last["status"] = "new"
+    await p.step()
+    assert [o["status"] for o in p.fake.orders.values()] == ["canceled", "new"]
+    assert order.quantity == 50
+
+
+@run
 async def test_amend_refused_after_the_cancel_says_so():
     p = await Paper(FakeAlpaca(fills=False)).start()
     order = p.send("BUY", 100, type="LIMIT", limit_price="270.00")

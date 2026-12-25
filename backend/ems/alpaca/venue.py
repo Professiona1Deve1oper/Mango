@@ -383,6 +383,8 @@ class AlpacaVenue:
                 answer = await self._fetch(w)
                 if answer["status"] in FINAL:
                     return answer
+                if answer["status"] != "pending_cancel":
+                    await self._withdraw(w)  # in case Alpaca has lost the request
             except AlpacaError:
                 pass
 
@@ -413,8 +415,8 @@ class AlpacaVenue:
 
     def _apply(self, w: _Working, answer: dict) -> None:
         """Pass on what an answer from Alpaca says that the engine does not know."""
-        if answer["id"] != w.alpaca_id:
-            return  # about an earlier version
+        if answer["id"] != w.alpaca_id or w.order.id not in self._working:
+            return  # about an earlier version, or an order that has ended
         self._book(w, answer)
         status = answer["status"]
         if not w.order.status.is_open:
