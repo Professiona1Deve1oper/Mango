@@ -4,12 +4,15 @@ import { Blotter } from "./Blotter";
 import { day, money, pnl, tone } from "./format";
 import { Market } from "./Market";
 import { Notices } from "./Notices";
+import { Search } from "./Search";
 import { Ticket } from "./Ticket";
 
 interface Pick {
   symbol: string;
   side: Side;
   quantity?: string;
+  /** Go straight to the quantity box, for keyboard use. */
+  focus?: boolean;
   /** Changes on every pick, so the ticket starts afresh. */
   key: number;
 }
@@ -36,6 +39,7 @@ export function App() {
     snapshot.market.find((r) => r.quote.symbol === pick.symbol && instruments.has(pick.symbol)) ??
     snapshot.market[0]!;
   const instrument = instruments.get(row.quote.symbol)!;
+  const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
   const { account, kill_switch: stopped } = snapshot;
   const stats: [string, string, string?][] = [
     ["Today", pnl(snapshot.days[0]!.net_pnl), tone(snapshot.days[0]!.net_pnl)],
@@ -60,6 +64,11 @@ export function App() {
             </div>
           ))}
         </dl>
+        <Search listed={[...instruments.values()].filter((i) => listed.has(i.symbol))}
+          onPick={(i) => {
+            setTab(i.asset_class);
+            setPick((p) => ({ symbol: i.symbol, side: "BUY", key: p.key + 1, focus: true }));
+          }} />
         <button className={stopped ? "kill resume" : "kill"}
           onClick={() =>
             post("/api/kill-switch", { engaged: !stopped }).catch((e: Error) => setError(e.message))
@@ -81,7 +90,7 @@ export function App() {
           selected={instrument.symbol}
           position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} alerts={snapshot.alerts} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
-          initialQuantity={pick.quantity} rfqs={snapshot.rfqs}
+          initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
           onClose={(p) => {

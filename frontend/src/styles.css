@@ -170,3 +170,9 @@ progress::-moz-progress-bar { background: var(--text); }
 .basket textarea { font: 13px/1.5 ui-monospace, monospace; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; max-width: 640px; }
 .basket > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .action:disabled { color: var(--muted); }
+.search { position: relative; }
+.search input { width: 170px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; color: inherit; font: inherit; }
+.search ul { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; width: 320px; max-width: 90vw; margin: 0; padding: 4px; list-style: none; background: #1e2126; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0008; }
+.search li { padding: 6px 8px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search li[role="option"] { cursor: pointer; }
+.search li[aria-selected="true"], .search li[role="option"]:hover { background: #33383f; }

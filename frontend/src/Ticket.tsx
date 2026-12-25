@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   type Algo,
   type AlgoRequest,
@@ -15,6 +15,7 @@ import {
   type TimeInForce,
 } from "./api";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
+import { isTyping } from "./Search";
 
 const DEFAULT_QUANTITY: Record<AssetClass, string> = {
   EQUITY: "100",
@@ -34,12 +35,13 @@ interface Props {
   row: MarketRow;
   initialSide: Side;
   initialQuantity?: string;
+  focus?: boolean;
   rfqs: Rfq[];
   disabled: string | undefined;
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, rfqs, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
   const [type, setType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
@@ -54,6 +56,16 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, rfqs,
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
   const [rfqId, setRfqId] = useState<string>();
   const unanswered = useRef<{ body: string; id: string }>(undefined);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+      if (event.key === "b") setSide("BUY");
+      if (event.key === "s") setSide("SELL");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const isRepo = i.asset_class === "REPO";
   const isRate = isRepo || i.asset_class === "YIELD";
@@ -187,6 +199,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, rfqs,
       <label>
         <span>Quantity <em>{i.quantity_unit}</em></span>
         <input inputMode="decimal" type="number" required min={i.lot} step={i.lot} value={quantity}
+          autoFocus={focus} onFocus={(e) => e.target.select()}
           onChange={(e) => setQuantity(e.target.value)} />
       </label>
 

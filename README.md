@@ -56,6 +56,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
 
 - `engine.py` owns the order lifecycle. Venues report back to it, and it copes with
   duplicate fills and with fills that cross a cancel.
+- Press `/` to find an instrument, then type a quantity and press Enter to send. `b` and `s`
+  switch the ticket between buy and sell.
 - The Basket tab takes many orders at once, typed or pasted from a spreadsheet, and checks
   them all before you send.
 - `algos.py` works large orders in pieces: TWAP spreads an order evenly over a period,
