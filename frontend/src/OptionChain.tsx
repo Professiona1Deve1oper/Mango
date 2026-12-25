@@ -29,7 +29,10 @@ export function OptionChain({ options, listed, selected, onPick }: Props) {
   if (!underlying) return null;
   const spot = (Number(underlying.row.quote.bid) + Number(underlying.row.quote.ask)) / 2;
 
-  function side({ i, row }: Listed, isCall: boolean) {
+  function side(option: Listed | undefined, isCall: boolean) {
+    // With real prices, nobody may be quoting one side.
+    if (!option) return <td colSpan={6} className="muted">No price</td>;
+    const { i, row } = option;
     const { analytics: a, quote } = row;
     const inTheMoney = isCall ? spot > Number(i.strike) : spot < Number(i.strike);
     const highlight = i.symbol === selected ? "picked" : inTheMoney ? "itm" : "";
@@ -79,7 +82,7 @@ export function OptionChain({ options, listed, selected, onPick }: Props) {
         <tbody>
           {strikes.map((strike) => {
             const at = (right: "C" | "P") =>
-              shown.find(({ i }) => Number(i.strike) === strike && i.right === right)!;
+              shown.find(({ i }) => Number(i.strike) === strike && i.right === right);
             return (
               <tr key={strike}>
                 {side(at("C"), true)}

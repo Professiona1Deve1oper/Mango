@@ -30,6 +30,11 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
 /** Exits are set up from a position instead. */
 type TicketStrategy = Exclude<Strategy, "EXIT"> | "RFQ" | "NONE";
 
+interface Result {
+  ok: boolean;
+  text: string;
+}
+
 interface Props {
   instrument: Instrument;
   row: MarketRow;
@@ -37,6 +42,7 @@ interface Props {
   initialQuantity?: string;
   focus?: boolean;
   rfqs: Rfq[];
+  orders: Order[];
   /** The position now, negative when short. */
   held: number;
   /** Equity free for new positions, in USD. */
@@ -45,7 +51,7 @@ interface Props {
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, held, available, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, orders, held, available, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
   const [type, setType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
@@ -57,7 +63,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [shown, setShown] = useState("");
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [result, setResult] = useState<Result | Order>();
   const [rfqId, setRfqId] = useState<string>();
   const unanswered = useRef<{ body: string; id: string }>(undefined);
 
@@ -76,6 +82,9 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const canAsk = i.asset_class === "BOND" || isRepo;
   const asking = strategy === "RFQ";
   const rfq = rfqs.find((r) => r.id === rfqId);
+  // A broker answers after the click, so follow the order rather than its first state.
+  const outcome =
+    result && "id" in result ? describe(orders.find((o) => o.id === result.id) ?? result, i) : result;
   const canStop = i.asset_class !== "BOND" && !isRepo;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
@@ -162,7 +171,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         const started = await send<Algo>("/api/algos");
         setResult({ ok: true, text: `${started.id} has started. Follow it under Algorithms.` });
       } else {
-        setResult(describe(await send<Order>("/api/orders"), i));
+        setResult(await send<Order>("/api/orders"));
       }
       unanswered.current = undefined;
     } catch (error) {
@@ -318,7 +327,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             ? "Ask dealers"
             : `${sideLabel(side, i)} ${quantity ? formatQuantity(quantity) : ""} ${i.symbol}`)}
       </button>
-      {result && <p role="status" className={result.ok ? "result" : "result loss"}>{result.text}</p>}
+      {outcome && <p role="status" className={outcome.ok ? "result" : "result loss"}>{outcome.text}</p>}
       {rfq && (
         <Quotes rfq={rfq} instrument={i} disabled={!!disabled}
           onResult={(next) => { setResult(next); setRfqId(undefined); }} />
@@ -331,7 +340,7 @@ function Quotes({ rfq, instrument: i, disabled, onResult }: {
   rfq: Rfq;
   instrument: Instrument;
   disabled: boolean;
-  onResult: (result: { ok: boolean; text: string }) => void;
+  onResult: (result: Result | Order) => void;
 }) {
   const { side, quantity } = rfq.request;
   const unit = i.asset_class === "REPO" ? "%" : "";
@@ -339,7 +348,7 @@ function Quotes({ rfq, instrument: i, disabled, onResult }: {
 
   async function trade(dealer: string) {
     try {
-      onResult(describe(await post<Order>(`/api/rfqs/${rfq.id}/accept`, { dealer }), i));
+      onResult(await post<Order>(`/api/rfqs/${rfq.id}/accept`, { dealer }));
     } catch (error) {
       onResult({ ok: false, text: (error as Error).message });
     }
@@ -368,10 +377,12 @@ function Quotes({ rfq, instrument: i, disabled, onResult }: {
   );
 }
 
-function describe(order: Order, i: Instrument): { ok: boolean; text: string } {
+function describe(order: Order, i: Instrument): Result {
   const filled = `${formatQuantity(order.filled_quantity)} of ${formatQuantity(order.quantity)}`;
   const at = order.average_price ? ` at ${price(order.average_price, i)}` : "";
   switch (order.status) {
+    case "PENDING_NEW":
+      return { ok: true, text: `Sending ${order.id}…` };
     case "REJECTED":
       return { ok: false, text: `Rejected: ${order.reason}` };
     case "FILLED":

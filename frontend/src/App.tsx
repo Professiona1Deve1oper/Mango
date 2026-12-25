@@ -40,7 +40,7 @@ export function App() {
     snapshot.market[0]!;
   const instrument = instruments.get(row.quote.symbol)!;
   const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
-  const { account, funds, kill_switch: stopped } = snapshot;
+  const { account, broker, funds, kill_switch: stopped } = snapshot;
   const position = snapshot.positions.find((p) => p.symbol === instrument.symbol);
   const stats: [string, string, string?][] = [
     ["Today", pnl(snapshot.days[0]!.net_pnl), tone(snapshot.days[0]!.net_pnl)],
@@ -56,7 +56,9 @@ export function App() {
     <div className="app">
       <header className="top">
         <h1>Mango</h1>
-        <span className="badge">Simulated market, {day(snapshot.trade_date)}</span>
+        <span className="badge">
+          {broker ? "Alpaca paper trading" : "Simulated market"}, {day(snapshot.trade_date)}
+        </span>
         <dl>
           {stats.map(([label, value, className]) => (
             <div key={label}>
@@ -79,6 +81,17 @@ export function App() {
       </header>
 
       {!connected && <p className="banner" role="alert">Connection lost. Prices are out of date. Reconnecting…</p>}
+      {broker?.problem && (
+        <p className="banner" role="alert">
+          {broker.problem}. Stocks and options cannot trade until this clears. Mango keeps trying.
+        </p>
+      )}
+      {!!broker?.differences.length && (
+        <p className="banner" role="alert">
+          Mango and Alpaca disagree on what you hold in {broker.differences.map((d) => d.symbol).join(", ")}.
+          See the Broker tab.
+        </p>
+      )}
       {stopped && <p className="banner" role="alert">Trading is stopped. Working orders, algorithms and position stops were cancelled, and new orders are blocked.</p>}
       {funds.margin_call && (
         <p className="banner" role="alert">
@@ -96,9 +109,9 @@ export function App() {
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
           selected={instrument.symbol}
-          position={position} alerts={snapshot.alerts} onPick={choose} />
+          waiting={!!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
-          initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs}
+          initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}
           held={Number(position?.quantity ?? 0)} available={Number(funds.available)}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}

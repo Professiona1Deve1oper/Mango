@@ -4,7 +4,9 @@ A multi-asset execution management system (EMS): enter orders, check them agains
 risk limits, route them to a venue, and track fills, positions and P&L.
 
 **It trades against a built-in simulated market.** Prices are made up, no real
-orders are sent, and no accounts or API keys are needed.
+orders are sent, and no accounts or API keys are needed. Stocks and options can go to an
+[Alpaca paper-trading account](#paper-trading-with-alpaca) instead, which has real prices and
+simulated money.
 
 | Product | What is specific to it |
 |---|---|
@@ -64,11 +66,51 @@ Orders, fills and positions are saved in `data/mango.db` and are still there aft
 restart. To start afresh, stop the server and delete that file. Set `MANGO_DB` to keep
 it somewhere else.
 
+## Paper trading with Alpaca
+
+This is optional. With it, stocks and options use Alpaca's prices and trade in your Alpaca
+paper account. Futures, bonds, repo, yields and forex stay simulated, because Alpaca does
+not offer them in this form.
+
+1. Open a free account at https://alpaca.markets and switch to its paper account.
+2. Create API keys there. Keys for paper and real accounts are different; use the paper ones.
+3. Set both keys in the terminal, then start Mango in the same terminal as usual.
+
+On Mac or Linux:
+
+```bash
+export APCA_API_KEY_ID=your-key APCA_API_SECRET_KEY=your-secret
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:APCA_API_KEY_ID="your-key"; $env:APCA_API_SECRET_KEY="your-secret"
+```
+
+Keep the keys out of the project's files. Mango reads them from the terminal and does not
+save them. The Broker tab shows the connection, and any position on which Mango and Alpaca
+disagree. Paper trades are saved apart from simulated ones, in `data/alpaca-paper.db`.
+
+Good to know:
+
+- **It has not been run against the real Alpaca yet**, only against a stand-in built from
+  Alpaca's published specification (`tests/fake_alpaca.py`). Start with small orders.
+- Mango only knows the address for paper trading, so it cannot send a real order.
+- Prices are those that a free account gets: one exchange (IEX) for stocks, and approximate
+  prices for options. They are checked about once a second.
+- Orders sent while the stock market is closed wait for it to open.
+- Alpaca checks orders against its own balance, which starts at $100,000. Mango's $10 million
+  is separate, because it also covers the simulated products.
+- Several fills within a second show as one fill at their average price.
+- An amended order loses its place in the queue, because Mango cancels it and sends the rest
+  as a new order.
+
 ## How it works
 
 ```
-screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ── simulated market
-                                          │
+screen ── HTTP / WebSocket ── app.py ── engine.py ─┬─ venues/ ── simulated market
+                                          │        └─ alpaca/ ── Alpaca paper account
                        risk.py · positions.py · analytics.py · pricing.py
 ```
 
@@ -99,7 +141,9 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   exercises contracts, then lists the new day's contracts.
 - `store.py` saves to SQLite. Positions are rebuilt from the fills at startup, so the
   two always agree.
-- `venues/__init__.py` defines what a real broker or exchange connection must implement.
+- `venues/__init__.py` defines what a broker or exchange connection must implement.
+- `alpaca/` is such a connection. After a lost answer or a restart it asks Alpaca what
+  happened to each order, so none is sent twice and no fill is missed.
 
 Conventions worth knowing:
 

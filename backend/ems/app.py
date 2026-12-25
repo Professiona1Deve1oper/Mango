@@ -8,6 +8,7 @@ import io
 import itertools
 import json
 import logging
+import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date
@@ -30,6 +31,7 @@ from .algos import (
     AlgoView,
     UnknownAlgo,
 )
+from .alpaca import AlpacaPaper, BrokerStatus
 from .analytics import Analytics
 from .domain import (
     AmendRequest,
@@ -52,7 +54,7 @@ from .engine import (
     TransferRefused,
     UnknownOrder,
 )
-from .instruments import build_catalog
+from .instruments import OPTION_STRIKE_STEP, build_catalog
 from .local_only import LocalOnly
 from .margin import Funds
 from .market_data import SimulatedMarket
@@ -123,7 +125,9 @@ class Snapshot:
     stress: list[StressResult]
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
-    trade_date: date  # instruments change when this does
+    trade_date: date
+    listing: int  # instruments change when this does
+    broker: BrokerStatus | None  # None when everything is simulated
 
 
 Basket = Annotated[list[OrderRequest], Field(min_length=1, max_length=500)]
@@ -151,6 +155,7 @@ class KillSwitch(BaseModel):
 
 
 snapshot_json = TypeAdapter(Snapshot)
+quotes_json = TypeAdapter(list[Quote])
 account_json = TypeAdapter(Account)
 
 
@@ -177,22 +182,55 @@ class Export(StrEnum):
     EVENTS = "events"
 
 
-class Simulation:
-    """An engine connected to a simulated market."""
+class WrongDatabase(Exception):
+    pass
 
-    def __init__(self, seed: int | None = None, store: Store | None = None):
+
+class Simulation:
+    """An engine connected to a simulated market.
+
+    With a broker, its products use real prices and go to its paper account, and
+    the rest stay simulated.
+    """
+
+    def __init__(
+        self,
+        seed: int | None = None,
+        store: Store | None = None,
+        broker: AlpacaPaper | None = None,
+    ):
         self.store = store or Store()
+        self.broker = broker
+        self._claim_store()
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
             self.market.restore(saved)
         self.listed = build_catalog(dates.trade_date(), self.market.prices)
+        self.listing = 1
+        at_broker = broker.products if broker else ()
         self.venues = {
             asset: SimulatedVenue(
                 f"SIM-{asset}", lambda qty, rate=COMMISSIONS.get(asset, Decimal(0)): qty * rate
             )
             for asset in AssetClass
+            if asset not in at_broker
         }
-        self.engine = Engine(self.listed, self.venues, store=self.store)
+        self.engine = Engine(
+            self.listed, self.venues | {a: broker.venue for a in at_broker}, store=self.store
+        )
+        # The stocks whose real price is still awaited. Options are listed around it.
+        self._awaited = set(OPTION_STRIKE_STEP) if broker else set()
+        if broker:
+            broker.attach(self._broker_tag(), self._held_at_broker)
+            # Old prices, to value positions until new ones arrive. The
+            # stale-data check stops anything trading on them.
+            saved = self.store.get("broker_quotes")
+            self._never_priced = saved is None
+            if saved:
+                self.engine.on_quotes(
+                    q for q in quotes_json.validate_json(saved)
+                    if q.symbol in self.engine.instruments  # some may no longer be listed
+                )  # fmt: skip
         self.algos = AlgoManager(self.engine)
         self.alerts = AlertBook(self.store)
         self.rfqs = RfqDesk(self.engine, seed)
@@ -212,10 +250,53 @@ class Simulation:
             if day == self.engine.date.isoformat():
                 self.engine.opening_mids |= {s: Decimal(mid) for s, mid in mids.items()}
 
+    # --- The broker ---
+
+    def _claim_store(self) -> None:
+        """Keep made-up trades and those at a broker in separate databases."""
+        mine = self.broker.venue.name if self.broker else "simulated"
+        used = self.store.get("trade_date") is not None
+        owner = self.store.get("trades_at") or ("simulated" if used else mine)
+        if owner != mine:
+            raise WrongDatabase(f"it holds {owner} trades, and this run is {mine}")
+        self.store.put("trades_at", mine)
+
+    def _broker_tag(self) -> str:
+        """Marks this database's orders at the broker, as order numbers repeat."""
+        tag = self.store.get("broker_tag") or uuid.uuid4().hex[:12]
+        self.store.put("broker_tag", tag)
+        return tag
+
+    def _held_at_broker(self) -> dict[str, Decimal]:
+        return {
+            s: p.quantity for s, p in self.engine.positions.items()
+            if p.instrument.asset_class in self.broker.products
+        }  # fmt: skip
+
+    def _broker_quotes(self, wanted: set[str]) -> list[Quote]:
+        """Real prices that have arrived, after asking for the next ones."""
+        self.broker.wanted = wanted
+        quotes = [q for q in self.broker.take_quotes() if q.symbol in wanted]
+        for q in quotes:
+            if self.engine.instruments[q.symbol].asset_class is AssetClass.EQUITY:
+                self.market.follow(q.symbol, float(q.mid))
+        return quotes
+
+    def _save_broker_quotes(self) -> None:
+        quotes = [
+            q for s, q in self.engine.quotes.items()
+            if self.engine.instruments[s].asset_class in self.broker.products
+        ]  # fmt: skip
+        self.store.put("broker_quotes", quotes_json.dump_json(quotes).decode())
+
+    def _relist(self) -> None:
+        self.listed = build_catalog(dates.trade_date(), self.market.prices)
+        self.listing += 1
+
     def tick(self) -> None:
         if dates.trade_date() != self.engine.date:
             self._closed_days = self._load_closed_days()
-            self.listed = build_catalog(dates.trade_date(), self.market.prices)
+            self._relist()
             self.engine.roll(self.listed)
             self.alerts.drop(self.engine.is_closed)
             for symbol in self.history.keys() - self.engine.quotes.keys():
@@ -228,14 +309,40 @@ class Simulation:
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
         quoted = self.engine.needs_quotes(self.listed.keys() | self.alerts.waiting_for())
+        real: list[Quote] = []
+        if self.broker:
+            at_broker = {s for s in quoted if instruments[s].asset_class in self.broker.products}
+            quoted -= at_broker
+            if self._awaited:  # do not ask about options that may not stay listed
+                held = self.engine.needs_quotes(set())
+                at_broker = {
+                    s for s in at_broker
+                    if s in held or instruments[s].asset_class is AssetClass.EQUITY
+                }  # fmt: skip
+            real = self._broker_quotes(at_broker)
         # Catalogue order, so the screen does not shuffle.
-        quotes = self.market.tick(i for s, i in instruments.items() if s in quoted)
+        simulated = self.market.tick(i for s, i in instruments.items() if s in quoted)
+        quotes = [*real, *simulated]
+        new = any(q.symbol not in self.engine.quotes for q in real)
         self.engine.on_quotes(quotes)
+        if new:  # before anything can trade on it, as a position needs a price
+            self._save_broker_quotes()
+        if self._awaited and self._awaited <= self.market.real:
+            self._start_on_real_prices()
         if next(self._ticks) % CHART_EVERY == 0:
             for q in quotes:
                 self.history[q.symbol].append((int(q.ts.timestamp() * 1000), float(q.mid)))
-        for quote in quotes:
+        for quote in simulated:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
+
+    def _start_on_real_prices(self) -> None:
+        """List options around the real stock prices, now that they are known."""
+        self._awaited = set()
+        self._relist()
+        self.engine.relist(self.listed)
+        if self._never_priced:
+            # The day's changes start here, not from the made-up starting prices.
+            self.engine.opening_mids = {s: q.mid for s, q in self.engine.quotes.items()}
 
     def _load_closed_days(self) -> list[tuple[date, Account]]:
         """Accounts at the end of each day before the current one, oldest first."""
@@ -273,6 +380,8 @@ class Simulation:
         self.store.save_day(self.engine.date.isoformat(), account_json.dump_json(account).decode())
         mids = {s: str(mid) for s, mid in self.engine.opening_mids.items()}
         self.store.put("market", self.market.save())
+        if self.broker:
+            self._save_broker_quotes()
         self.store.put("opening_mids", json.dumps([self.engine.date.isoformat(), mids]))
 
     def snapshot(self) -> Snapshot:
@@ -306,11 +415,15 @@ class Simulation:
             days=self._days(account),
             kill_switch=e.kill_switch,
             trade_date=e.date,
+            listing=self.listing,
+            broker=self.broker.status() if self.broker else None,
         )
 
 
-def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
-    simulation = Simulation(seed, store)
+def create_app(
+    seed: int | None = None, store: Store | None = None, broker: AlpacaPaper | None = None
+) -> FastAPI:
+    simulation = Simulation(seed, store, broker)
     engine = simulation.engine
     changed = asyncio.Condition()
 
@@ -332,9 +445,14 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        task = asyncio.create_task(run_market())
+        tasks = [asyncio.create_task(run_market())]
+        if broker:
+            tasks.append(asyncio.create_task(broker.run()))
         yield
-        task.cancel()
+        for task in tasks:
+            task.cancel()
+        # Nothing may report to the engine once the store has closed.
+        await asyncio.gather(*tasks, return_exceptions=True)
         simulation.save_market()
         simulation.store.close()
 

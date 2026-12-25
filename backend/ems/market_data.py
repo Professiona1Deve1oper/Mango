@@ -8,7 +8,7 @@ bond, the 10-year future and the yield future all follow the same curve.
 import json
 import math
 import random
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -40,10 +40,20 @@ class SimulatedMarket:
         self._prices = dict(START_PRICES)
         self._yields = dict(START_YIELDS)
         self._repo = dict(START_REPO)
+        self._real: set[str] = set()  # prices that are set rather than made up
 
     @property
     def prices(self) -> Mapping[str, float]:
         return self._prices
+
+    def follow(self, symbol: str, price: float) -> None:
+        """Use a real price from now on, so that whatever depends on it agrees."""
+        self._prices[symbol] = price
+        self._real.add(symbol)
+
+    @property
+    def real(self) -> Set[str]:
+        return self._real
 
     def save(self) -> str:
         return json.dumps([self._prices, list(self._yields.items()), self._repo])
@@ -58,6 +68,8 @@ class SimulatedMarket:
         gauss = self._random.gauss
         market = gauss(0, 1)
         for symbol, vol in STEP_VOL.items():
+            if symbol in self._real:
+                continue
             shared = market if symbol in ("AAPL", "MSFT", "SPY") else gauss(0, 1)
             self._prices[symbol] *= math.exp(vol * (0.7 * shared + 0.7 * gauss(0, 1)))
         parallel = gauss(0, 0.0012)

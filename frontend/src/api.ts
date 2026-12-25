@@ -260,6 +260,19 @@ export interface CashInterest {
   ts: string;
 }
 
+export interface Broker {
+  name: string;
+  products: AssetClass[];
+  connected: boolean;
+  /** What is wrong, if anything is. */
+  problem: string | null;
+  market_open: boolean | null;
+  next_open: string | null;
+  cash: Decimal | null;
+  buying_power: Decimal | null;
+  differences: { symbol: string; mango: Decimal; broker: Decimal }[];
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -290,6 +303,10 @@ export interface Snapshot {
   days: Day[];
   kill_switch: boolean;
   trade_date: string;
+  /** Changes whenever the instruments do. */
+  listing: number;
+  /** Null when everything is simulated. */
+  broker: Broker | null;
 }
 
 export interface OrderRequest {
@@ -350,7 +367,7 @@ export function useEms() {
     let retry: number | undefined;
     let stopped = false;
 
-    let loadedFor: string | undefined;
+    let loadedFor: number | undefined;
 
     async function loadInstruments() {
       const list: Instrument[] = await (await fetch("/api/instruments")).json();
@@ -369,9 +386,8 @@ export function useEms() {
       socket.binaryType = "arraybuffer";
       socket.onmessage = (message) => {
         const next: Snapshot = JSON.parse(new TextDecoder().decode(message.data));
-        // New contracts are listed each trading day.
-        if (loadedFor && loadedFor !== next.trade_date) loadInstruments().catch(() => socket?.close());
-        loadedFor = next.trade_date;
+        if (loadedFor && loadedFor !== next.listing) loadInstruments().catch(() => socket?.close());
+        loadedFor = next.listing;
         setSnapshot(next);
         setConnected(true);
       };

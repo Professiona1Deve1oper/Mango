@@ -27,6 +27,8 @@ function news(before: Snapshot, after: Snapshot, instruments: Map<string, Instru
       );
     } else if (o.status === "REJECTED") {
       found.push(`${o.id} ${o.symbol} was rejected: ${o.reason}`);
+    } else if (o.status === "CANCELED" && was.status !== "PENDING_CANCEL" && o.time_in_force === "GTC") {
+      found.push(`${o.id} ${o.symbol} was cancelled: ${o.reason}`);
     }
   }
 

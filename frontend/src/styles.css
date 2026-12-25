@@ -189,3 +189,4 @@ progress::-moz-progress-bar { background: var(--text); }
   .tabrow { flex-wrap: wrap; padding: 0 16px 8px; }
   .tabrow .tabs { flex-basis: 100%; margin: 0 -16px; }
 }
+.funds dl + table { margin-top: 12px; }

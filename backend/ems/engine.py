@@ -235,6 +235,13 @@ class Engine:
             if values is not None:
                 self.analytics[quote.symbol] = values
 
+    def relist(self, listed: Mapping[str, Instrument]) -> None:
+        """Change what is on offer. Anything still held or working stays."""
+        self.instruments.update(listed)
+        quoted = self.needs_quotes(listed.keys())
+        self.quotes = {s: q for s, q in self.quotes.items() if s in quoted}
+        self.analytics = {s: a for s, a in self.analytics.items() if s in quoted}
+
     # --- Orders ---
 
     def submit(
@@ -619,9 +626,7 @@ class Engine:
             self.date = today
             self._new_settings["trade_date"] = today.isoformat()
 
-        quoted = self.needs_quotes(listed.keys())
-        self.quotes = {s: q for s, q in self.quotes.items() if s in quoted}
-        self.analytics = {s: a for s, a in self.analytics.items() if s in quoted}
+        self.relist(listed)
         self.opening_mids = {s: q.mid for s, q in self.quotes.items()}
 
     def _due(self, position: Position, today: date) -> Iterator[Entry]:

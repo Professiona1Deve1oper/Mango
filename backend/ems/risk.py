@@ -141,7 +141,8 @@ def check(
     asset = limits.by_asset[instrument.asset_class]
     if order.type is OrderType.LIMIT:
         touch = quote.ask if order.side is Side.BUY else quote.bid
-        through = (order.limit_price - touch) * order.side.sign / touch * 100
+        # An option may have no bid, and nothing sells through that.
+        through = (order.limit_price - touch) * order.side.sign / touch * 100 if touch else 0
         if through > asset.collar_pct:
             return f"Limit is {through:.1f}% through the market (max {asset.collar_pct}%)"
 

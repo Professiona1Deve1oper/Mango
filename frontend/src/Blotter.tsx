@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Alerts } from "./Alerts";
 import { Basket } from "./Basket";
+import { Broker } from "./Broker";
 import { Funds } from "./Funds";
 import { Products } from "./Products";
 import { Risk } from "./Risk";
@@ -31,7 +32,7 @@ const STATUS: Record<Order["status"], string> = {
 };
 const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products" | "funds";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products" | "funds" | "broker";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -67,6 +68,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
     ["products", "By product"],
     ["days", "Daily P&L"],
   ];
+  if (snapshot.broker) tabs.splice(2, 0, ["broker", "Broker"]);
   return (
     <section className="panel blotter">
       <div className="tabrow">
@@ -108,6 +110,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
         {tab === "products" && <Products positions={snapshot.positions} interest={Number(snapshot.funds.interest)} instruments={instruments} />}
         {tab === "funds" && <Funds snapshot={snapshot} />}
+        {tab === "broker" && snapshot.broker && <Broker broker={snapshot.broker} />}
         {tab === "days" && <Days rows={snapshot.days} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>

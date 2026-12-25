@@ -67,12 +67,14 @@ interface Props {
   tab: AssetClass;
   onTab: (tab: AssetClass) => void;
   selected: string;
+  /** Prices come from a broker, so there may be none yet. */
+  waiting: boolean;
   position: Position | undefined;
   alerts: Alert[];
   onPick: (symbol: string, side?: Side) => void;
 }
 
-export function Market({ instruments, rows, tab, onTab, selected, position, alerts, onPick }: Props) {
+export function Market({ instruments, rows, tab, onTab, selected, waiting, position, alerts, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
     return i && row.listed ? [{ i, row }] : [];
@@ -97,6 +99,7 @@ export function Market({ instruments, rows, tab, onTab, selected, position, aler
         ))}
       </nav>
       <div className="scroll">
+        {waiting && !shown.length && <p className="empty">Waiting for prices from Alpaca…</p>}
         {tab === "OPTION" && (
           <OptionChain options={shown} listed={listed} selected={selected} onPick={onPick} />
         )}
