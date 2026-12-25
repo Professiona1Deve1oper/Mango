@@ -163,6 +163,22 @@ export interface Usage {
   by_asset: Partial<Record<AssetClass, { symbol: string; usd: Decimal }>>;
 }
 
+export interface Shock {
+  stocks_pct: number;
+  volatility_points: number;
+  yields_bp: number;
+  repo_bp: number;
+  crude_pct: number;
+  dollar_pct: number;
+}
+
+export interface StressResult {
+  name: string;
+  shock: Shock;
+  total: Decimal;
+  by_asset: Partial<Record<AssetClass, Decimal>>;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -183,6 +199,7 @@ export interface Snapshot {
   algos: AlgoView[];
   limits: RiskLimits;
   usage: Usage;
+  stress: StressResult[];
   kill_switch: boolean;
   trade_date: string;
 }

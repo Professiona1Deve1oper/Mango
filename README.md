@@ -62,6 +62,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
   how far a limit is through the market, and stale prices. Limits are changed
   on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
+- `stress.py` reprices every position under market shocks, such as a stock sell-off or a
+  rise in yields.
 - `instruments.py` lists what can be traded. Expiries and maturities are worked out
   from today's date.
 - At the start of each trading day the engine pays coupons, ends repos, and expires or

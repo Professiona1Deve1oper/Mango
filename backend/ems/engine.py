@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from . import analytics as an
-from . import dates, risk
+from . import dates, risk, stress
 from .domain import (
     ZERO,
     AmendRequest,
@@ -368,6 +368,9 @@ class Engine:
 
     def risk_usage(self) -> risk.Usage:
         return risk.usage(self._worst_case_positions(), self.analytics, self.instruments)
+
+    def stress(self, name: str, shock: stress.Shock) -> stress.StressResult:
+        return stress.run(name, shock, self.positions.values(), self.quotes, self.analytics)
 
     def open_orders(self) -> list[Order]:
         return [o for o in self.orders.values() if o.status.is_open]

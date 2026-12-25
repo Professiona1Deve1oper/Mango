@@ -30,6 +30,7 @@ from .instruments import build_catalog
 from .market_data import SimulatedMarket
 from .risk import RiskLimits, Usage
 from .store import Store
+from .stress import SCENARIOS, Shock, StressResult
 from .venues.simulated import SimulatedVenue
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ class Snapshot:
     algos: list[AlgoView]
     limits: RiskLimits
     usage: Usage
+    stress: list[StressResult]
     kill_switch: bool
     trade_date: date  # instruments change when this does
 
@@ -143,6 +145,7 @@ class Simulation:
             algos=self.algos.views()[:HISTORY],
             limits=e.limits,
             usage=e.risk_usage(),
+            stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
             kill_switch=e.kill_switch,
             trade_date=e.date,
         )
@@ -246,6 +249,10 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
     async def risk_limits(limits: RiskLimits) -> None:
         engine.set_limits(limits)
         await publish()
+
+    @app.post("/api/stress")
+    async def custom_stress(shock: Shock) -> StressResult:
+        return engine.stress("Custom", shock)
 
     @app.post("/api/kill-switch", status_code=204)
     async def kill_switch(body: KillSwitch) -> None:

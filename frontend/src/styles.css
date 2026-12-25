@@ -131,3 +131,5 @@ progress::-moz-progress-bar { background: var(--text); }
 .risk input { width: 120px; text-align: right; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
 .risk .note { padding-bottom: 8px; }
 .risk .buttons { display: flex; align-items: center; gap: 8px; padding: 0 16px 16px; }
+.shock { padding: 12px 16px; border-top: 1px solid var(--line); }
+.shock input { width: 72px; }
