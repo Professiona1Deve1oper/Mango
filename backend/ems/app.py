@@ -14,10 +14,11 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from . import dates
 from .alerts import Alert, AlertBook, AlertRefused, AlertRequest
@@ -97,6 +98,9 @@ class Snapshot:
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
     trade_date: date  # instruments change when this does
+
+
+Basket = Annotated[list[OrderRequest], Field(min_length=1, max_length=500)]
 
 
 class AcceptQuote(BaseModel):
@@ -329,6 +333,23 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
             raise HTTPException(409, "That client_order_id was used for a different order") from None
         await publish()
         return order
+
+    @app.post("/api/basket/check")
+    async def check_basket(requests: Basket) -> list[str | None]:
+        """Why each order would be rejected, or null. Each is checked on its own."""
+        return [engine.why_not(r) for r in requests]
+
+    @app.post("/api/basket")
+    async def send_basket(requests: Basket) -> list[Order]:
+        """Send every order in turn. One being rejected does not stop the rest."""
+        if len({r.client_order_id for r in requests}) < len(requests):
+            raise HTTPException(422, "Every order needs its own client_order_id")
+        try:
+            return [engine.submit(r) for r in requests]
+        except DuplicateOrder as duplicate:
+            raise HTTPException(409, f"{duplicate} was used for a different order") from None
+        finally:
+            await publish()
 
     @app.post("/api/orders/{order_id}/cancel")
     async def cancel(order_id: str) -> Order:

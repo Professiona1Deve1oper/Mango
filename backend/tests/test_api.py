@@ -61,6 +61,24 @@ def test_csv_export(client):
     assert client.get("/api/export/secrets.csv").status_code == 422
 
 
+def test_basket(client):
+    basket = [
+        order(client_order_id="1"),
+        order(client_order_id="2", quantity="900000"),
+        order("SPY", client_order_id="3", side="SELL"),
+    ]
+    reasons = client.post("/api/basket/check", json=basket).json()
+    assert [bool(r) for r in reasons] == [False, True, False]
+    assert client.get("/api/snapshot").json()["orders"] == []
+
+    sent = client.post("/api/basket", json=basket).json()
+    assert [o["status"] for o in sent] == ["FILLED", "REJECTED", "FILLED"]
+    # Sent again after a lost answer: nothing trades twice.
+    again = client.post("/api/basket", json=basket).json()
+    assert [o["id"] for o in again] == [o["id"] for o in sent]
+    assert client.post("/api/basket", json=[basket[0]] * 2).status_code == 422
+
+
 def test_other_websites_are_refused(client):
     elsewhere = {"origin": "https://example.com"}
     assert client.post("/api/cancel-all", headers=elsewhere).status_code == 403

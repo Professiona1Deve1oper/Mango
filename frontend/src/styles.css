@@ -165,3 +165,8 @@ progress::-moz-progress-bar { background: var(--text); }
 .blotter tr > td:last-child:has(.action) { position: sticky; right: 0; background: var(--surface); }
 .blotter th, .blotter td { padding-left: 6px; padding-right: 6px; }
 .blotter th:first-child, .blotter td:first-child { padding-left: 16px; }
+.basket { display: grid; gap: 8px; padding: 12px 16px; }
+.basket label { color: var(--muted); }
+.basket textarea { font: 13px/1.5 ui-monospace, monospace; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; max-width: 640px; }
+.basket > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.action:disabled { color: var(--muted); }

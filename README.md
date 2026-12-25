@@ -56,6 +56,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
 
 - `engine.py` owns the order lifecycle. Venues report back to it, and it copes with
   duplicate fills and with fills that cross a cancel.
+- The Basket tab takes many orders at once, typed or pasted from a spreadsheet, and checks
+  them all before you send.
 - `algos.py` works large orders in pieces: TWAP spreads an order evenly over a period,
   and an iceberg shows only part of its size at a time. A restart stops them, rather
   than have them rush to catch up. An exit closes a position at a target, a stop or a
