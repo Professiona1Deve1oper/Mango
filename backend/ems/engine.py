@@ -439,6 +439,11 @@ class Engine:
                 return f"Price must be a multiple of {instrument.tick:f}"
         return None
 
+    def is_closed(self, symbol: str) -> bool:
+        """Whether it can never trade again, having expired, matured or started."""
+        instrument = self.instruments.get(symbol)
+        return instrument is None or self._closed_reason(instrument) is not None
+
     def _closed_reason(self, i: Instrument) -> str | None:
         today = dates.trade_date()
         if i.expiry and i.expiry < today:

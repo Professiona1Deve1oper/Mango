@@ -1,14 +1,14 @@
 """Price alerts: a note when an instrument reaches a level."""
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, TypeAdapter
 
-from .domain import Amount, Quote, now
+from .domain import Amount, Instrument, Quote, now
 from .store import Store
 
 KEPT = 50  # alerts that have gone off, for the record
@@ -43,7 +43,9 @@ class AlertBook:
         self.alerts: list[Alert] = _alerts.validate_json(saved) if saved else []
         self._ids = itertools.count(max((a.id for a in self.alerts), default=0) + 1)
 
-    def add(self, request: AlertRequest, quotes: Mapping[str, Quote]) -> Alert:
+    def add(
+        self, request: AlertRequest, quotes: Mapping[str, Quote], instrument: Instrument | None = None
+    ) -> Alert:
         quote = quotes.get(request.symbol)
         if quote is None:
             raise AlertRefused("No market data")
@@ -52,8 +54,20 @@ class AlertBook:
         alert = Alert(
             next(self._ids), request.symbol, request.price, request.price > quote.mid, now()
         )
+        if instrument:
+            # It may be off the list by the next start, and still need prices.
+            self._store.write(instruments=[instrument])
         self._save([*self.alerts, alert])
         return alert
+
+    def waiting_for(self) -> set[str]:
+        return {a.symbol for a in self.alerts if not a.reached_at}
+
+    def drop(self, is_closed: Callable[[str], bool]) -> None:
+        """Forget alerts that can no longer go off."""
+        kept = [a for a in self.alerts if a.reached_at or not is_closed(a.symbol)]
+        if kept != self.alerts:
+            self._save(kept)
 
     def remove(self, id: int) -> None:
         """Removing one that is already gone is fine."""

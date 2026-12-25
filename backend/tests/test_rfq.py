@@ -67,3 +67,14 @@ def test_risk_is_checked_when_asking_and_again_when_trading(desk, rfqs):
     desk.engine.set_kill_switch(True)
     order = rfqs.accept(rfq.id, rfq.quotes[0].dealer, start + timedelta(seconds=5))
     assert (order.status, rfq.status) == ("REJECTED", "REJECTED")
+
+
+def test_a_trade_cut_off_by_a_crash_is_cancelled(desk, rfqs):
+    start = now()
+    rfq = ask(desk, rfqs, start)
+    rfqs.tick(start + timedelta(seconds=4))
+    rfqs._venue.submit = lambda order: None  # the answer never came
+    order = rfqs.accept(rfq.id, rfq.quotes[0].dealer, start + timedelta(seconds=5))
+    assert order.status.is_open
+    desk.engine.resume()
+    assert (order.status, desk.engine.open_orders()) == ("CANCELED", [])

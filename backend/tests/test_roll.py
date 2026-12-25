@@ -6,9 +6,11 @@ from decimal import Decimal as D
 import pytest
 
 from ems import dates
+from ems.alerts import AlertRequest
 from ems.app import Simulation
 from ems.domain import OrderRequest
 from ems.instruments import build_catalog
+from ems.rfq import RfqRequest
 from ems.store import Store
 from tests.conftest import Desk
 
@@ -201,3 +203,44 @@ def test_daily_results_add_up_and_survive_a_restart(clock, tmp_path):
     clock.set(2026, 12, 17)
     again = Simulation(seed=2, store=Store(tmp_path / "x.db"))
     assert again.snapshot().days[1:] == days
+
+
+def test_alert_outlives_its_strike_leaving_the_list(clock, tmp_path):
+    store = Store(tmp_path / "x.db")
+    simulation = Simulation(1, store)
+    symbol = next(s for s, i in simulation.listed.items() if i.strike == 220 and i.right == "C")
+    engine = simulation.engine
+    simulation.alerts.add(
+        AlertRequest(symbol=symbol, price=60), engine.quotes, engine.instruments[symbol]
+    )
+    clock.set(2026, 12, 15)
+    simulation.market._prices["AAPL"] = 290.0
+    simulation.save_market()
+    simulation.tick()
+    assert symbol not in simulation.listed
+    assert simulation.alerts.alerts[0].reached_at  # 70 in the money
+
+    # Also when the server was off as the day changed.
+    simulation.alerts.add(
+        AlertRequest(symbol=symbol, price=1), engine.quotes, engine.instruments[symbol]
+    )
+    store.close()
+    clock.set(2026, 12, 16)
+    again = Simulation(1, Store(tmp_path / "x.db"))
+    again.tick()
+    assert symbol in again.engine.quotes
+    assert len(again.alerts.alerts) == 2
+
+    clock.set(2027, 2, 1)  # it expired in January, so this can never go off
+    again.tick()
+    assert [bool(a.reached_at) for a in again.alerts.alerts] == [True]
+    again.tick()
+
+
+def test_quote_request_open_as_the_day_changes(clock):
+    simulation = Simulation(1)
+    symbol = next(s for s in simulation.listed if s.startswith("REPO GC O/N"))
+    rfq = simulation.rfqs.ask(RfqRequest(symbol=symbol, side="BUY", quantity=1_000_000))
+    clock.set(2026, 12, 15)
+    simulation.tick()
+    assert rfq.status == "EXPIRED"

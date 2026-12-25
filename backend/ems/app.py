@@ -163,6 +163,7 @@ class Simulation:
         )
         self._ticks = itertools.count()
         self._closed_days = self._load_closed_days()
+        self.alerts.drop(self.engine.is_closed)
         self._update_quotes()
         self.engine.resume()
         self.algos.stop_interrupted()
@@ -177,6 +178,7 @@ class Simulation:
             self._closed_days = self._load_closed_days()
             self.listed = build_catalog(dates.trade_date(), self.market.prices)
             self.engine.roll(self.listed)
+            self.alerts.drop(self.engine.is_closed)
             for symbol in self.history.keys() - self.engine.quotes.keys():
                 del self.history[symbol]
         self._update_quotes()
@@ -186,7 +188,7 @@ class Simulation:
 
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
-        quoted = self.engine.needs_quotes(self.listed.keys())
+        quoted = self.engine.needs_quotes(self.listed.keys() | self.alerts.waiting_for())
         # Catalogue order, so the screen does not shuffle.
         quotes = self.market.tick(i for s, i in instruments.items() if s in quoted)
         self.engine.on_quotes(quotes)
@@ -428,7 +430,9 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
     @app.post("/api/alerts")
     async def add_alert(request: AlertRequest) -> Alert:
         try:
-            alert = simulation.alerts.add(request, engine.quotes)
+            alert = simulation.alerts.add(
+                request, engine.quotes, engine.instruments.get(request.symbol)
+            )
         except AlertRefused as refused:
             raise HTTPException(409, str(refused)) from None
         await publish()

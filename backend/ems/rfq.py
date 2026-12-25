@@ -165,7 +165,9 @@ class RfqDesk:
             if rfq.status is not RfqStatus.OPEN:
                 continue
             rfq.quotes = [q for q in rfq.quotes if q.expires_at > at]
-            if at >= rfq.expires_at:
+            # A new day can take a repo off the list while dealers are answering.
+            if at >= rfq.expires_at or rfq.request.symbol not in self._engine.quotes:
+                rfq.quotes = []
                 rfq.status = RfqStatus.EXPIRED
                 continue
             waiting = self._answers[rfq.id]
