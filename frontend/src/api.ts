@@ -32,6 +32,8 @@ export interface Instrument {
 export interface MarketRow {
   quote: { symbol: string; bid: Decimal; ask: Decimal; bid_size: Decimal; ask_size: Decimal };
   opening_mid: Decimal;
+  /** False for something still held from an earlier day. */
+  listed: boolean;
   analytics: {
     exposure: Decimal;
     dv01: Decimal;

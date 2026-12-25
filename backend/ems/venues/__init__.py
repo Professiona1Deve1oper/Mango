@@ -25,3 +25,10 @@ class Venue(Protocol):
 
     def cancel(self, order: Order) -> None:
         """Ask to cancel. The answer is a CANCELED or CANCEL_REJECTED report."""
+
+    def restore(self, order: Order) -> None:
+        """Pick up an order that was open when the server last stopped.
+
+        Report anything that happened to it since. Its status may be PENDING_NEW
+        or PENDING_CANCEL if the server stopped before an answer arrived.
+        """

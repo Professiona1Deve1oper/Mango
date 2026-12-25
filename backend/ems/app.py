@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import itertools
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
@@ -17,11 +18,13 @@ from .domain import AssetClass, Fill, Instrument, Order, OrderRequest, Quote
 from .engine import Account, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
 from .market_data import SimulatedMarket
+from .store import Store
 from .venues.simulated import SimulatedVenue
 
 log = logging.getLogger(__name__)
 
 TICK_SECONDS = 0.5
+SAVE_MARKET_EVERY = 10  # ticks
 HISTORY = 200  # closed orders and fills sent to the screen
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -38,6 +41,7 @@ COMMISSIONS = {
 class MarketRow:
     quote: Quote
     opening_mid: Decimal
+    listed: bool  # false for something held from an earlier day
     analytics: Analytics | None
 
 
@@ -61,23 +65,35 @@ snapshot_json = TypeAdapter(Snapshot)
 class Simulation:
     """An engine connected to a simulated market."""
 
-    def __init__(self, seed: int | None = None):
-        self.instruments = build_catalog(trade_date())
+    def __init__(self, seed: int | None = None, store: Store | None = None):
+        self.store = store or Store()
+        self.listed = build_catalog(trade_date())
         self.venues = {
             asset: SimulatedVenue(
                 f"SIM-{asset}", lambda qty, rate=COMMISSIONS.get(asset, Decimal(0)): qty * rate
             )
             for asset in AssetClass
         }
-        self.engine = Engine(self.instruments, self.venues)
-        self.market = SimulatedMarket(self.instruments.values(), seed)
+        self.engine = Engine(self.listed, self.venues, store=self.store)
+        self.market = SimulatedMarket(seed)
+        if saved := self.store.get("market"):
+            self.market.restore(saved)
         self.tick()
+        self.engine.resume()
 
     def tick(self) -> None:
-        quotes = self.market.tick()
+        instruments = self.engine.instruments
+        quoted = self.listed.keys() | self.engine.held()
+        # An option on a stock that is no longer listed still needs its price.
+        quoted |= {u for s in quoted if (u := instruments[s].underlying)}
+        # Catalogue order, so the screen does not shuffle.
+        quotes = self.market.tick(i for s, i in instruments.items() if s in quoted)
         self.engine.on_quotes(quotes)
         for quote in quotes:
-            self.venues[self.instruments[quote.symbol].asset_class].on_quote(quote)
+            self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
+
+    def save_market(self) -> None:
+        self.store.put("market", self.market.save())
 
     def snapshot(self) -> Snapshot:
         e = self.engine
@@ -86,7 +102,8 @@ class Simulation:
         views = e.position_views()
         return Snapshot(
             market=[
-                MarketRow(q, e.opening_mids[s], e.analytics.get(s)) for s, q in e.quotes.items()
+                MarketRow(q, e.opening_mids[s], s in self.listed, e.analytics.get(s))
+                for s, q in e.quotes.items()
             ],
             orders=[o for o in reversed(orders) if o.id in recent or o.status.is_open],
             fills=e.fills[: -HISTORY - 1 : -1],
@@ -96,8 +113,8 @@ class Simulation:
         )
 
 
-def create_app(seed: int | None = None) -> FastAPI:
-    simulation = Simulation(seed)
+def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
+    simulation = Simulation(seed, store)
     engine = simulation.engine
     changed = asyncio.Condition()
 
@@ -106,10 +123,12 @@ def create_app(seed: int | None = None) -> FastAPI:
             changed.notify_all()
 
     async def run_market() -> None:
-        while True:
+        for n in itertools.count(1):
             await asyncio.sleep(TICK_SECONDS)
             try:
                 simulation.tick()
+                if n % SAVE_MARKET_EVERY == 0:
+                    simulation.save_market()
             except Exception:
                 # Quotes stop updating, so the stale-data check rejects new orders.
                 log.exception("Market tick failed")
@@ -120,12 +139,14 @@ def create_app(seed: int | None = None) -> FastAPI:
         task = asyncio.create_task(run_market())
         yield
         task.cancel()
+        simulation.save_market()
+        simulation.store.close()
 
     app = FastAPI(title="Mango EMS", lifespan=lifespan)
 
     @app.get("/api/instruments")
     async def instruments() -> list[Instrument]:
-        return list(simulation.instruments.values())
+        return list(engine.instruments.values())
 
     @app.get("/api/snapshot")
     async def snapshot() -> Snapshot:

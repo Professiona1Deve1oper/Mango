@@ -159,6 +159,7 @@ class Order:
     status: OrderStatus = OrderStatus.PENDING_NEW
     filled_quantity: Decimal = ZERO
     average_price: Decimal | None = None
+    triggered: bool = False  # stop orders
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
     events: list[OrderEvent] = field(default_factory=list)

@@ -40,7 +40,7 @@ def test_stream_sends_updates(client):
 
 def test_every_instrument_trades_through_many_ticks():
     sim = Simulation(seed=7)
-    for n, (symbol, i) in enumerate(sim.instruments.items()):
+    for n, (symbol, i) in enumerate(sim.listed.items()):
         placed = sim.engine.submit(
             OrderRequest(client_order_id=str(n), symbol=symbol, side="BUY", type="MARKET",
                          quantity=i.lot)
@@ -49,4 +49,4 @@ def test_every_instrument_trades_through_many_ticks():
     for _ in range(300):
         sim.tick()
     assert all(q.bid < q.ask for q in sim.engine.quotes.values())
-    assert len(sim.snapshot().positions) == len(sim.instruments)
+    assert len(sim.snapshot().positions) == len(sim.listed)

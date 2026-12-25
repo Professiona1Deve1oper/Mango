@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from . import pricing
-from .dates import add_settlement_days, next_settlement_day, trade_date
+from . import dates, pricing
 from .domain import ZERO, AssetClass, Instrument, Quote, Side
 
 RISK_FREE_RATE = 0.04
@@ -28,18 +27,18 @@ class Analytics:
 
 
 def years_to(expiry: date) -> float:
-    return max((expiry - trade_date()).days, 0.5) / 365
+    return max((expiry - dates.trade_date()).days, 0.5) / 365
 
 
 def settle_date(i: Instrument) -> date:
-    today = trade_date()
+    today = dates.trade_date()
     match i.asset_class:
         case AssetClass.FX:
-            return add_settlement_days(today, 2)
+            return dates.add_settlement_days(today, 2)
         case AssetClass.REPO:
-            return next_settlement_day(today)
+            return dates.next_settlement_day(today)
         case _:
-            return add_settlement_days(today, 1)
+            return dates.add_settlement_days(today, 1)
 
 
 def usd_rate(currency: str, quotes: Mapping[str, Quote]) -> Decimal | None:

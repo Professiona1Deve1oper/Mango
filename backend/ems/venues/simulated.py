@@ -5,15 +5,15 @@ large orders fill in pieces as new quotes arrive. Orders on the same symbol
 share that size, first come first served.
 """
 
-import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from uuid import uuid4
 
 from ..domain import (
     ExecutionReport,
     Order,
-    OrderType,
+    OrderStatus,
     Quote,
     ReportKind,
     Side,
@@ -43,7 +43,6 @@ class SimulatedVenue:
         self._quotes: dict[str, Quote] = {}
         self._available: dict[tuple[str, Side], Decimal] = {}
         self._resting: dict[str, _Resting] = {}
-        self._execution_ids = itertools.count(1)
 
     def connect(self, on_report: ReportHandler) -> None:
         self._report = on_report
@@ -71,6 +70,18 @@ class SimulatedVenue:
             self._drop(resting, "Cancelled by user")
         else:
             self._send(ReportKind.CANCEL_REJECTED, order.id, reason="Order is not working")
+
+    def restore(self, order: Order) -> None:
+        # Nothing traded while the server was down, as this venue was down too.
+        resting = _Resting(
+            order.id, order.symbol, order.side, order.remaining, order.limit_price,
+            None if order.triggered else order.stop_price,
+        )  # fmt: skip
+        self._resting[order.id] = resting
+        if order.status is OrderStatus.PENDING_CANCEL:
+            self._drop(resting, "Cancelled by user")
+        elif order.status is OrderStatus.PENDING_NEW:
+            self._send(ReportKind.ACCEPTED, order.id)
 
     def on_quote(self, quote: Quote) -> None:
         self._quotes[quote.symbol] = quote
@@ -104,7 +115,7 @@ class SimulatedVenue:
         self._send(
             ReportKind.FILL,
             r.order_id,
-            execution_id=f"{self.name}-{next(self._execution_ids)}",
+            execution_id=uuid4().hex,
             quantity=quantity,
             price=self._touch(r),
             commission=self._commission(quantity).quantize(CENT),

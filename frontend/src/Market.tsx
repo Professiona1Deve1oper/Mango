@@ -84,7 +84,7 @@ interface Props {
 export function Market({ instruments, rows, tab, onTab, selected, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
-    return i ? [{ i, row }] : [];
+    return i && row.listed ? [{ i, row }] : [];
   });
   const shown = listed.filter(({ i }) => i.asset_class === tab);
   const columns = COLUMNS[tab];

@@ -5,15 +5,15 @@ and everything else is derived from them, so an option follows its stock and a
 bond, the 10-year future and the yield future all follow the same curve.
 """
 
+import json
 import math
 import random
 from collections.abc import Iterable
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from . import pricing
+from . import dates, pricing
 from .analytics import RISK_FREE_RATE, years_to
-from .dates import add_settlement_days, trade_date
 from .domain import AssetClass, Instrument, Quote
 from .instruments import START_PRICES, START_YIELDS
 
@@ -35,14 +35,22 @@ DEPTH = {
 
 
 class SimulatedMarket:
-    def __init__(self, instruments: Iterable[Instrument], seed: int | None = None):
-        self._instruments = list(instruments)
+    def __init__(self, seed: int | None = None):
         self._random = random.Random(seed)
         self._prices = dict(START_PRICES)
         self._yields = dict(START_YIELDS)
         self._repo = dict(START_REPO)
 
-    def tick(self) -> list[Quote]:
+    def save(self) -> str:
+        return json.dumps([self._prices, list(self._yields.items()), self._repo])
+
+    def restore(self, saved: str) -> None:
+        prices, yields, repo = json.loads(saved)
+        self._prices |= prices
+        self._yields |= {tenor: level for tenor, level in yields}
+        self._repo |= repo
+
+    def tick(self, instruments: Iterable[Instrument]) -> list[Quote]:
         gauss = self._random.gauss
         market = gauss(0, 1)
         for symbol, vol in STEP_VOL.items():
@@ -53,8 +61,8 @@ class SimulatedMarket:
             self._yields[tenor] += parallel + gauss(0, 0.0004)
         for symbol in self._repo:
             self._repo[symbol] += gauss(0, 0.0008)
-        settle = add_settlement_days(trade_date(), 1)
-        return [self._quote(i, self._fair_value(i, settle)) for i in self._instruments]
+        settle = dates.add_settlement_days(dates.trade_date(), 1)
+        return [self._quote(i, self._fair_value(i, settle)) for i in instruments]
 
     def _fair_value(self, i: Instrument, settle: date) -> float:
         match i.asset_class:
@@ -72,7 +80,7 @@ class SimulatedMarket:
             case AssetClass.YIELD:
                 return self._yields[10] + 0.02
             case AssetClass.REPO:
-                return self._repo[i.symbol]
+                return self._repo[i.symbol.rsplit(maxsplit=1)[0]]
             case AssetClass.FUTURE:
                 if i.symbol.startswith("ES"):
                     return self._prices["SPY"] * 10.07

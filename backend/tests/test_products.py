@@ -35,7 +35,7 @@ def test_bond_fill_records_yield_and_accrued_interest(desk):
     desk.quote("UST 10Y", 100, 100)
     desk.send("BUY", 1_000_000, "UST 10Y")
     fill = desk.engine.fills[0]
-    coupon = desk.instruments["UST 10Y"].coupon
+    coupon = desk.instruments[desk.symbol("UST 10Y")].coupon
     assert fill.yield_pct == pytest.approx(coupon, abs=D("0.01"))
     assert 0 <= fill.accrued_interest <= coupon / 2 * 10_000
     desk.quote("UST 10Y", 101, 101)
@@ -46,7 +46,7 @@ def test_bond_order_by_yield_is_never_worse_than_asked(desk):
     from ems.analytics import yield_at
 
     desk.quote("UST 10Y", 99.5, 99.515625)
-    bond = desk.instruments["UST 10Y"]
+    bond = desk.instruments[desk.symbol("UST 10Y")]
     buy = desk.send("BUY", 1000, "UST 10Y", "LIMIT", limit_yield="4.10")
     sell = desk.send("SELL", 1000, "UST 10Y", "LIMIT", limit_yield="4.00")
     assert yield_at(bond, buy.limit_price) >= 4.10
@@ -61,7 +61,7 @@ def test_bond_dv01_predicts_the_loss_when_yields_rise(desk):
     desk.quote("UST 10Y", 100, 100)
     desk.send("BUY", 10_000_000, "UST 10Y")
     dv01 = desk.position("UST 10Y").dv01
-    bond = desk.instruments["UST 10Y"]
+    bond = desk.instruments[desk.symbol("UST 10Y")]
     higher = D(yield_at(bond, D(100)) + 0.20).quantize(D("0.0001"))
     price = price_at_yield(bond, higher, "SELL")
     desk.quote("UST 10Y", price, price)
@@ -79,7 +79,7 @@ def test_yield_future_gains_when_yields_rise(desk):
 
 def test_repo_interest_and_locked_in_rate(desk):
     symbol = "REPO GC 1M"
-    i = desk.instruments[symbol]
+    i = desk.instruments[desk.symbol(symbol)]
     days = (i.end_date - i.start_date).days
     desk.quote(symbol, 3.60, 3.60)
     desk.send("BUY", 10_000_000, symbol)  # borrow cash

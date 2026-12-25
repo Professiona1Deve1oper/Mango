@@ -1,7 +1,8 @@
 """The tradable universe.
 
 Expiries, maturities and repo dates are derived from the trade date, so the
-catalogue never goes stale. Contract terms follow the real products, but the
+catalogue never goes stale. Symbols carry their dates, because a position can
+outlive the day its instrument was listed. Contract terms follow the real products, but the
 list is a demonstration set, not reference data.
 """
 
@@ -123,8 +124,8 @@ def build_catalog(today: date) -> dict[str, Instrument]:
         maturity = add_months(issued, years * 12)
         items.append(
             Instrument(
-                f"UST {years}Y",
-                f"Treasury {coupon.normalize():f}% {maturity:%b %Y}",
+                f"UST {years}Y {maturity:%b%y}",
+                f"{years}-year Treasury, {coupon.normalize():f}% {maturity:%b %Y}",
                 AssetClass.BOND,
                 D("0.00390625") if years <= 5 else D("0.015625"),
                 D(1000),
@@ -147,7 +148,7 @@ def build_catalog(today: date) -> dict[str, Instrument]:
         days = (end - start).days
         items.append(
             Instrument(
-                f"REPO {symbol}",
+                f"REPO {symbol} {start:%d%b%y}",
                 f"{term} repo, {collateral}",
                 AssetClass.REPO,
                 D("0.005"),

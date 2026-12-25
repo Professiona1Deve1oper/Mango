@@ -1,0 +1,102 @@
+"""Durable state in SQLite.
+
+Positions are not stored. They are rebuilt by replaying the ledger, so they can
+never disagree with the fills behind them.
+"""
+
+import sqlite3
+from collections.abc import Iterable
+from pathlib import Path
+
+from pydantic import TypeAdapter
+
+from .domain import Fill, Instrument, Order, OrderRequest
+
+_order = TypeAdapter(Order)
+_instrument = TypeAdapter(Instrument)
+_ledger_types = {"fill": TypeAdapter(Fill)}
+_ledger_kinds = {Fill: "fill"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS instruments (symbol TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY, request TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ledger (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, body TEXT NOT NULL);
+"""
+
+
+class Store:
+    def __init__(self, path: Path | None = None):
+        """Without a path, state lives in memory only."""
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        # One connection, used only from the event loop thread. Tests create the
+        # app on one thread and run it on another, hence check_same_thread.
+        self._db = sqlite3.connect(
+            path or ":memory:", isolation_level=None, check_same_thread=False, timeout=1
+        )
+        self._db.execute("PRAGMA journal_mode = WAL")
+        # Refuse to share: two servers on one file would overwrite each other.
+        self._db.execute("PRAGMA locking_mode = EXCLUSIVE")
+        self._db.execute("BEGIN EXCLUSIVE")
+        self._db.execute("COMMIT")
+        self._db.executescript(SCHEMA)
+
+    def write(
+        self,
+        orders: Iterable[tuple[Order, OrderRequest]] = (),
+        ledger: Iterable[Fill] = (),
+        instruments: Iterable[Instrument] = (),
+    ) -> None:
+        """Save everything, or nothing if any part fails."""
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.executemany(
+                "INSERT OR REPLACE INTO instruments VALUES (?, ?)",
+                [(i.symbol, _instrument.dump_json(i).decode()) for i in instruments],
+            )
+            self._db.executemany(
+                "INSERT INTO orders VALUES (?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+                [(o.id, r.model_dump_json(), _order.dump_json(o).decode()) for o, r in orders],
+            )
+            self._db.executemany(
+                "INSERT INTO ledger (kind, body) VALUES (?, ?)",
+                [
+                    ((kind := _ledger_kinds[type(e)]), _ledger_types[kind].dump_json(e).decode())
+                    for e in ledger
+                ],
+            )
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+
+    def instruments(self) -> list[Instrument]:
+        rows = self._db.execute("SELECT body FROM instruments")
+        return [_instrument.validate_json(body) for (body,) in rows]
+
+    def orders(self) -> list[tuple[Order, OrderRequest]]:
+        rows = self._db.execute("SELECT body, request FROM orders ORDER BY rowid")
+        return [
+            (_order.validate_json(body), OrderRequest.model_validate_json(request))
+            for body, request in rows
+        ]
+
+    def ledger(self) -> list[Fill]:
+        rows = self._db.execute("SELECT kind, body FROM ledger ORDER BY seq")
+        return [_ledger_types[kind].validate_json(body) for kind, body in rows]
+
+    def get(self, name: str) -> str | None:
+        row = self._db.execute("SELECT body FROM settings WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else None
+
+    def put(self, name: str, body: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, body))
+
+    def close(self) -> None:
+        self._db.close()

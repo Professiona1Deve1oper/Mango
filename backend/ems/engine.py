@@ -4,15 +4,15 @@ It is synchronous and single-threaded. Callers on an event loop need no locks,
 and tests need no event loop.
 """
 
+import contextlib
 import itertools
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
 from . import analytics as an
-from . import risk
-from .dates import next_settlement_day, trade_date
+from . import dates, risk
 from .domain import (
     ZERO,
     AssetClass,
@@ -29,6 +29,7 @@ from .domain import (
     now,
 )
 from .positions import Position
+from .store import Store
 from .venues import Venue
 
 log = logging.getLogger(__name__)
@@ -77,8 +78,13 @@ class Engine:
         instruments: Mapping[str, Instrument],
         venues: Mapping[AssetClass, Venue],
         limits: risk.RiskLimits | None = None,
+        store: Store | None = None,
     ):
-        self.instruments = instruments
+        self.store = store or Store()
+        # Today's catalogue, plus anything ever traded.
+        self.instruments = dict(instruments)
+        for instrument in self.store.instruments():
+            self.instruments.setdefault(instrument.symbol, instrument)
         self.limits = limits or risk.RiskLimits()
         self.quotes: dict[str, Quote] = {}
         self.analytics: dict[str, an.Analytics] = {}
@@ -86,13 +92,70 @@ class Engine:
         self.orders: dict[str, Order] = {}
         self.fills: list[Fill] = []
         self.positions: dict[str, Position] = {}
-        self.kill_switch = False
+        self.kill_switch = self.store.get("kill_switch") == "on"
         self._venues = venues
         self._requests: dict[str, tuple[OrderRequest, Order]] = {}
         self._executions: set[tuple[str, str]] = set()
-        self._ids = itertools.count(1)
+        self._changed_orders: dict[str, Order] = {}
+        self._new_entries: list[Fill] = []
+        self._save_depth = 0
+        for order, request in self.store.orders():
+            self.orders[order.id] = order
+            self._requests[order.client_order_id] = (request, order)
+        for entry in self.store.ledger():
+            self._book(entry)
+        self._ids = itertools.count(len(self.orders) + 1)
         for venue in venues.values():
             venue.connect(self.on_report)
+
+    def resume(self) -> None:
+        """Hand orders left open by the last run back to their venues."""
+        for order in self.open_orders():
+            self._venue_for(order).restore(order)
+
+    def held(self) -> set[str]:
+        """Symbols that need prices whether or not they are still listed."""
+        return {s for s, p in self.positions.items() if p.quantity} | {
+            o.symbol for o in self.open_orders()
+        }
+
+    # --- Saving ---
+
+    @contextlib.contextmanager
+    def _saving(self) -> Iterator[None]:
+        """Save what changed inside the block, in one transaction, when it ends.
+
+        Blocks nest, because a venue may report a fill while it is being sent
+        the order. Changes are saved even after an error: they did happen.
+        """
+        self._save_depth += 1
+        try:
+            yield
+        finally:
+            self._save_depth -= 1
+            if self._save_depth == 0:
+                self._save()
+
+    def _save(self) -> None:
+        orders, entries = self._changed_orders, self._new_entries
+        self._changed_orders, self._new_entries = {}, []
+        if orders or entries:
+            self.store.write(
+                orders=[(o, self._requests[o.client_order_id][0]) for o in orders.values()],
+                ledger=entries,
+                instruments=[
+                    i for o in orders.values() if (i := self.instruments.get(o.symbol))
+                ],
+            )
+
+    def _book(self, entry: Fill) -> None:
+        self.fills.append(entry)
+        self._executions.add((entry.venue, entry.execution_id))
+        instrument = self.instruments[entry.symbol]
+        self.positions.setdefault(entry.symbol, Position(instrument)).apply(entry)
+
+    def _venue_for(self, order: Order) -> Venue:
+        return self._venues[self.instruments[order.symbol].asset_class]
 
     # --- Market data ---
 
@@ -146,14 +209,19 @@ class Engine:
             before, self._worst_case_positions(),
         )  # fmt: skip
         if reason:
-            self._reject(order, reason)
+            with self._saving():
+                self._reject(order, reason)
             return order
 
-        try:
-            venue.submit(order)
-        except Exception:
-            log.exception("Could not route %s to %s", order.id, venue.name)
-            self._reject(order, f"Could not send to {venue.name}")
+        with self._saving():
+            # On record before it leaves, so a crash cannot leave a live order
+            # that we know nothing about.
+            self._save()
+            try:
+                venue.submit(order)
+            except Exception:
+                log.exception("Could not route %s to %s", order.id, venue.name)
+                self._reject(order, f"Could not send to {venue.name}")
         return order
 
     def cancel(self, order_id: str) -> Order:
@@ -162,12 +230,13 @@ class Engine:
             raise UnknownOrder(order_id)
         if order.status.is_open and order.status is not OrderStatus.PENDING_CANCEL:
             previous = order.status
-            self._record(order, OrderStatus.PENDING_CANCEL, "Cancel requested")
-            try:
-                self._venues[self.instruments[order.symbol].asset_class].cancel(order)
-            except Exception:
-                log.exception("Could not send cancel for %s", order.id)
-                self._record(order, previous, "Cancel could not be sent")
+            with self._saving():
+                self._record(order, OrderStatus.PENDING_CANCEL, "Cancel requested")
+                try:
+                    self._venue_for(order).cancel(order)
+                except Exception:
+                    log.exception("Could not send cancel for %s", order.id)
+                    self._record(order, previous, "Cancel could not be sent")
         return order
 
     def cancel_all(self) -> None:
@@ -177,6 +246,7 @@ class Engine:
     def set_kill_switch(self, engaged: bool) -> None:
         """Engaging blocks new orders first, then cancels everything open."""
         self.kill_switch = engaged
+        self.store.put("kill_switch", "on" if engaged else "off")
         if engaged:
             self.cancel_all()
 
@@ -193,11 +263,11 @@ class Engine:
             return "Unknown symbol"
         if venue is None:
             return f"No venue for {instrument.asset_class}"
-        today = trade_date()
+        today = dates.trade_date()
         last_day = instrument.expiry or instrument.maturity
         if last_day and last_day < today:
             return "Instrument has expired"
-        if instrument.start_date and instrument.start_date != next_settlement_day(today):
+        if instrument.start_date and instrument.start_date != dates.next_settlement_day(today):
             return "Repo dates are out of date; restart the server to roll them"
         if order.type is OrderType.STOP and instrument.asset_class in NO_STOPS:
             return f"Stop orders are not supported for {instrument.asset_class.lower()}s"
@@ -219,13 +289,18 @@ class Engine:
         for order in self.open_orders():
             side = longs if order.side.sign > 0 else shorts
             side[order.symbol] = side.get(order.symbol, ZERO) + order.remaining
-        return {
+        worst = {
             s: max(longs.get(s, ZERO), shorts.get(s, ZERO)) for s in longs.keys() | shorts.keys()
         }
+        return {s: quantity for s, quantity in worst.items() if quantity}
 
     # --- Venue reports ---
 
     def on_report(self, report: ExecutionReport) -> None:
+        with self._saving():
+            self._on_report(report)
+
+    def _on_report(self, report: ExecutionReport) -> None:
         order = self.orders.get(report.order_id)
         if order is None:
             log.error("Report for unknown order: %s", report)
@@ -242,6 +317,7 @@ class Engine:
                 status = order.status if cancelling else OrderStatus.WORKING
                 self._record(order, status, f"Accepted by {order.venue}")
             case ReportKind.TRIGGERED:
+                order.triggered = True
                 self._record(order, order.status, "Stop triggered")
             case ReportKind.CANCELED:
                 order.reason = report.reason
@@ -255,16 +331,12 @@ class Engine:
                 self._reject(order, report.reason)
 
     def _on_fill(self, order: Order, report: ExecutionReport) -> None:
-        key = (order.venue, report.execution_id)
-        if key in self._executions:
+        if (order.venue, report.execution_id) in self._executions:
             log.warning("Ignored duplicate execution %s", report.execution_id)
             return
-        self._executions.add(key)
-
         fill = self._make_fill(order, report)
-        self.fills.append(fill)
-        instrument = self.instruments[order.symbol]
-        self.positions.setdefault(order.symbol, Position(instrument)).apply(fill)
+        self._book(fill)
+        self._new_entries.append(fill)
 
         already = order.average_price or ZERO
         total = order.filled_quantity + fill.quantity
@@ -316,6 +388,7 @@ class Engine:
     def _record(self, order: Order, status: OrderStatus, text: str) -> None:
         order.status = status
         order.events.append(OrderEvent(now(), status, text))
+        self._changed_orders[order.id] = order
 
     # --- Valuation ---
 
