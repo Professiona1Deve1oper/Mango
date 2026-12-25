@@ -10,15 +10,16 @@ import itertools
 import logging
 from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from . import analytics as an
-from . import dates, margin, risk, stress
+from . import dates, interest, margin, risk, stress
 from .domain import (
     ZERO,
     AmendRequest,
     AssetClass,
+    CashInterest,
     ExecutionReport,
     Fill,
     Instrument,
@@ -36,7 +37,7 @@ from .domain import (
     Transfer,
     now,
 )
-from .positions import Position
+from .positions import Position, cash_moved
 from .store import Entry, Store
 from .venues import Venue
 
@@ -118,6 +119,7 @@ class Engine:
         self.fills: list[Fill] = []
         self.settlements: list[Settlement] = []
         self.transfers: list[Transfer] = []
+        self.cash_interest: list[CashInterest] = []
         self.positions: dict[str, Position] = {}
         saved_date = self.store.get("trade_date")
         # The day positions were last rolled to.
@@ -139,7 +141,8 @@ class Engine:
             self._book(entry)
         self._ids = itertools.count(len(self.orders) + 1)
         if not self.transfers:  # new, or saved before cash was tracked
-            self.transfer(STARTING_CASH)
+            # Dated from the last day on record, so that day's cash is not in debt.
+            self._pay(STARTING_CASH, self.date)
         self._venues_by_name: dict[str, Venue] = {}
         for venue in venues.values():
             self.add_venue(venue)
@@ -187,7 +190,8 @@ class Engine:
                 ledger=entries,
                 instruments=[
                     i for x in (*orders.values(), *entries)
-                    if not isinstance(x, Transfer) and (i := self.instruments.get(x.symbol))
+                    if not isinstance(x, (Transfer, CashInterest))
+                    and (i := self.instruments.get(x.symbol))
                 ],
                 settings=settings,
             )
@@ -196,6 +200,9 @@ class Engine:
         """Apply a ledger entry. Also replays the ledger at startup."""
         if isinstance(entry, Transfer):
             self.transfers.append(entry)
+            return
+        if isinstance(entry, CashInterest):
+            self.cash_interest.append(entry)
             return
         position = self.positions.setdefault(
             entry.symbol, Position(self.instruments[entry.symbol])
@@ -527,10 +534,42 @@ class Engine:
         """Pay cash in, or take it out if negative."""
         if amount < 0 and -amount > (available := self.funds().available):
             raise TransferRefused(f"Only ${available:,.2f} is available to withdraw")
-        entry = Transfer(amount, dates.trade_date())
+        return self._pay(amount, dates.trade_date())
+
+    def _pay(self, amount: Decimal, on: date) -> Transfer:
+        entry = Transfer(amount, on)
         with self._saving():
             self._post(entry)
         return entry
+
+    def _paid_in(self) -> Decimal:
+        return sum((t.amount for t in self.transfers), ZERO)
+
+    def _interest_so_far(self) -> Decimal:
+        return sum((i.amount for i in self.cash_interest), ZERO)
+
+    def _interest_due(self, until: date) -> CashInterest | None:
+        """Interest from the last day rolled to up to `until`."""
+        cash = self._paid_in() + self._interest_so_far()
+        for symbol, p in self.positions.items():
+            mark = self.quotes[symbol].mid if p.quantity else None
+            cash += p.cash(mark) * an.usd_rate(p.instrument.currency, self.quotes)
+
+        # Newest first, and everything settles within days, so stop at old ones.
+        long_settled = self.date - timedelta(days=14)
+        waiting = [(t.trade_date, t.amount) for t in self.transfers if t.trade_date > self.date]
+        for entry in itertools.chain(
+            itertools.takewhile(lambda f: f.settle_date > long_settled, reversed(self.fills)),
+            itertools.takewhile(lambda s: s.trade_date > long_settled, reversed(self.settlements)),
+        ):
+            settles = entry.settle_date or entry.trade_date
+            if settles > self.date:
+                waiting.append((settles, cash_moved(self.instruments[entry.symbol], entry)))
+
+        def settled_on(night: date) -> Decimal:
+            return cash - sum((amount for settles, amount in waiting if settles > night), ZERO)
+
+        return interest.accrue(settled_on, self.date, until)
 
     def funds(self) -> margin.Funds:
         by_asset: dict[AssetClass, margin.ProductFunds] = {}
@@ -551,7 +590,10 @@ class Engine:
             )
         for symbol, reach in self._reach().items():
             add(symbol, initial=self._initial_margin(symbol, reach))
-        return margin.funds(sum((t.amount for t in self.transfers), ZERO), by_asset)
+        due = self._interest_due(dates.add_trading_days(self.date, 1))
+        return margin.funds(
+            self._paid_in(), self._interest_so_far(), due.amount if due else ZERO, by_asset
+        )
 
     # --- The calendar ---
 
@@ -572,6 +614,8 @@ class Engine:
                 if position.quantity:
                     for entry in self._due(position, today):
                         self._post(entry)
+            if today > self.date and (earned := self._interest_due(today)):
+                self._post(earned)
             self.date = today
             self._new_settings["trade_date"] = today.isoformat()
 
@@ -594,20 +638,25 @@ class Engine:
                     SettlementKind.COUPON,
                     f"{i.coupon.normalize():f}% coupon of {paid:%d %b %Y}",
                     interest=round(held * i.coupon / 200, 2),
+                    settle_date=dates.next_settlement_day(paid),
                 )
             if i.maturity <= settles:
                 yield settlement(
-                    SettlementKind.MATURITY, "Repaid at face value", price=Decimal(100)
+                    SettlementKind.MATURITY,
+                    "Repaid at face value",
+                    price=Decimal(100),
+                    settle_date=dates.next_settlement_day(i.maturity),
                 )
 
         elif i.asset_class is AssetClass.REPO:
             if i.end_date <= dates.next_settlement_day(today):
-                interest = round(-held * position.average_price * i.multiplier, 2)
+                owed = round(-held * position.average_price * i.multiplier, 2)
                 yield settlement(
                     SettlementKind.REPO_END,
                     "Cash repaid" if held > 0 else "Cash returned",
-                    interest=interest,
+                    interest=owed,
                     price=position.average_price,
+                    settle_date=i.end_date,
                 )
 
         elif i.expiry is None or i.expiry >= today:
@@ -807,7 +856,7 @@ class Engine:
 
         unrealized = total(v.unrealized for v in views)
         realized = total(v.realized for v in views)
-        carry = total(v.carry for v in views)
+        carry = total(v.carry for v in views) + self._interest_so_far()
         commission = total(v.commission for v in views)
         repo = [v.exposure for v in views if is_repo(v)]
         return Account(

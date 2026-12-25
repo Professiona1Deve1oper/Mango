@@ -14,6 +14,23 @@ from .domain import ZERO, AssetClass, Fill, Instrument, Settlement
 PAID_AS_IT_MOVES = (AssetClass.FUTURE, AssetClass.YIELD, AssetClass.FX)
 
 
+
+def cash_moved(i: Instrument, entry: Fill | Settlement) -> Decimal:
+    """What one trade or event adds to cash on the day it settles.
+
+    Zero for products that pay as they move, which have no settlement to wait for.
+    """
+    if i.asset_class in PAID_AS_IT_MOVES:
+        return ZERO
+    is_repo = i.asset_class is AssetClass.REPO
+    if isinstance(entry, Fill):
+        principal = -entry.quantity * (-1 if is_repo else entry.price * i.multiplier)
+        return (principal - (entry.accrued_interest or ZERO)) * entry.side.sign - entry.commission
+    if entry.price is None:
+        return entry.interest
+    return entry.quantity * (-1 if is_repo else entry.price * i.multiplier) + entry.interest
+
+
 @dataclass
 class Position:
     instrument: Instrument

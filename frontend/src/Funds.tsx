@@ -1,11 +1,11 @@
 import { type FormEvent, useState } from "react";
 import { post, type Snapshot, type Transfer } from "./api";
-import { day, money, time } from "./format";
+import { day, money, number, time } from "./format";
 import { TABS } from "./Market";
 
 /** The cash balance, what it is tied up in, and money paid in and out. */
 export function Funds({ snapshot }: { snapshot: Snapshot }) {
-  const { funds, account, transfers } = snapshot;
+  const { funds, account, transfers, cash_interest } = snapshot;
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -25,12 +25,22 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
     }
   }
 
+  const movements = [
+    ...transfers.map((t) => ({ ...t, label: Number(t.amount) > 0 ? "Deposit" : "Withdrawal", detail: "" })),
+    ...cash_interest.map((c) => ({
+      ...c,
+      label: Number(c.amount) > 0 ? "Interest earned" : "Interest charged",
+      detail: `${c.nights} ${c.nights === 1 ? "night" : "nights"} on ${money(c.balance)}`,
+    })),
+  ].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+
   const summary: [string, string, string][] = [
     ["Cash", funds.cash, "Negative when you have borrowed from the broker"],
     ["Equity", funds.equity, "Cash plus the value of everything you hold"],
     ["Margin to open", funds.initial, "Set aside for positions and working orders"],
     ["Margin to hold", funds.maintenance, "Equity below this is a margin call"],
     ["Available", funds.available, "Free for new positions, or to withdraw"],
+    ["Next interest", funds.next_interest, "Added when the next trading day starts, on cash that has settled"],
     ["Repo borrowed", account.repo_borrowed, "Included in cash"],
     ["Repo lent", account.repo_lent, "Already taken out of cash"],
   ];
@@ -67,6 +77,10 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
             <td className="text"><strong>Paid in</strong></td>
             <td>{money(funds.paid_in)}</td><td /><td /><td />
           </tr>
+          <tr>
+            <td className="text"><strong>Interest on cash</strong></td>
+            <td>{money(funds.interest)}</td><td /><td /><td />
+          </tr>
           {TABS.map(({ id, label }) => {
             const product = funds.by_asset[id];
             return product && (
@@ -89,18 +103,21 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
         </tbody>
       </table>
       <p className="note">
-        Trades count on the day they are made. Margin rates are typical ones, not your broker’s, and
-        hedges do not lower them. No interest is charged or paid on the cash balance.
+        Trades change cash on the day they are made, but interest starts when they settle, usually the next
+        day. Margin rates are typical ones, not your broker’s, and
+        hedges do not lower them. Cash earns {number(funds.earn_pct, 2, 0)}% a
+        year, and borrowing from the broker costs {number(funds.borrow_pct, 2, 0)}%.
       </p>
       <table>
         <thead>
-          <tr><th className="text">Paid in and out</th><th className="text">Time</th><th>Amount</th></tr>
+          <tr><th className="text">Other cash movements</th><th className="text">Time</th><th className="text">For</th><th>Amount</th></tr>
         </thead>
         <tbody>
-          {transfers.map((t) => (
+          {movements.map((t) => (
             <tr key={t.ts}>
-              <td className="text">{Number(t.amount) > 0 ? "Deposit" : "Withdrawal"}</td>
+              <td className="text">{t.label}</td>
               <td className="text">{day(t.trade_date)}, {time(t.ts)}</td>
+              <td className="text">{t.detail}</td>
               <td>{money(t.amount, 2)}</td>
             </tr>
           ))}

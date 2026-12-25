@@ -34,6 +34,7 @@ from .analytics import Analytics
 from .domain import (
     AmendRequest,
     AssetClass,
+    CashInterest,
     Fill,
     Instrument,
     Order,
@@ -112,6 +113,7 @@ class Snapshot:
     account: Account
     funds: Funds
     transfers: list[Transfer]
+    cash_interest: list[CashInterest]
     settlements: list[Settlement]
     algos: list[AlgoView]
     alerts: list[Alert]
@@ -293,6 +295,7 @@ class Simulation:
             account=account,
             funds=e.funds(),
             transfers=e.transfers[: -HISTORY - 1 : -1],
+            cash_interest=e.cash_interest[: -HISTORY - 1 : -1],
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views(HISTORY),
             alerts=self.alerts.alerts[::-1],

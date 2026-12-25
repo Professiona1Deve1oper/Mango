@@ -13,6 +13,7 @@ from decimal import Decimal
 from . import dates
 from .analytics import Analytics
 from .domain import ZERO, AssetClass, Instrument, Quote
+from .interest import BORROW_PCT, EARN_PCT
 
 
 def _pct(value: str) -> Decimal:
@@ -115,6 +116,10 @@ class ProductFunds:
 @dataclass(frozen=True)
 class Funds:
     paid_in: Decimal  # deposits less withdrawals
+    interest: Decimal  # earned on cash so far, less what was charged
+    next_interest: Decimal  # due when the next trading day starts, as things stand
+    earn_pct: Decimal
+    borrow_pct: Decimal
     cash: Decimal  # negative when borrowed from the broker
     equity: Decimal  # cash plus the value of everything held
     initial: Decimal
@@ -124,12 +129,21 @@ class Funds:
     by_asset: dict[AssetClass, ProductFunds]
 
 
-def funds(paid_in: Decimal, by_asset: dict[AssetClass, ProductFunds]) -> Funds:
+def funds(
+    paid_in: Decimal,
+    interest: Decimal,
+    next_interest: Decimal,
+    by_asset: dict[AssetClass, ProductFunds],
+) -> Funds:
     total = sum(by_asset.values(), ProductFunds())
-    cash = paid_in + total.cash
+    cash = paid_in + interest + total.cash
     equity = cash + total.value
     return Funds(
         paid_in=paid_in,
+        interest=interest,
+        next_interest=next_interest,
+        earn_pct=EARN_PCT,
+        borrow_pct=BORROW_PCT,
         cash=cash,
         equity=equity,
         initial=total.initial,

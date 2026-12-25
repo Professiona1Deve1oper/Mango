@@ -10,13 +10,26 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from .domain import Fill, Instrument, Order, OrderRequest, Settlement, Transfer
+from .domain import (
+    CashInterest,
+    Fill,
+    Instrument,
+    Order,
+    OrderRequest,
+    Settlement,
+    Transfer,
+)
 
-Entry = Fill | Settlement | Transfer
+Entry = Fill | Settlement | Transfer | CashInterest
 
 _order = TypeAdapter(Order)
 _instrument = TypeAdapter(Instrument)
-_ledger_kinds = {Fill: "fill", Settlement: "settlement", Transfer: "transfer"}
+_ledger_kinds = {
+    Fill: "fill",
+    Settlement: "settlement",
+    Transfer: "transfer",
+    CashInterest: "interest",
+}
 _ledger_types = {kind: TypeAdapter(type) for type, kind in _ledger_kinds.items()}
 
 SCHEMA = """

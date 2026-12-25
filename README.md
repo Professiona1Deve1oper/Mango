@@ -28,7 +28,8 @@ orders are sent, and no accounts or API keys are needed.
   price when it was entered.
 - **Protection:** profit targets, stops and trailing stops on positions, and price alerts.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
-  Orders need enough margin, and a margin call is shown when equity runs too low.
+  Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
+  interest, and borrowing from the broker costs it.
 - **Risk:** limits checked before every order, stress tests, and suggested futures trades to
   hedge the book's stock delta and DV01.
 - **Results:** P&L by position, product and day, and CSV downloads.
@@ -88,6 +89,8 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   while the page was closed is shown when it is next opened.
 - `margin.py` works out what each position ties up. An order is rejected if equity cannot
   cover it, but closing a position is always allowed.
+- `interest.py` adds interest every night on settled cash. The rates are at the top of the
+  file: borrowing costs more than repo, and spare cash earns less than lending through repo.
 - `stress.py` reprices every position under market shocks, such as a stock sell-off or a
   rise in yields.
 - `instruments.py` lists what can be traded. Expiries and maturities are worked out
@@ -106,7 +109,7 @@ Conventions worth knowing:
   counts towards P&L day by day.
 - Stock delta is how much stock a position behaves like: buying 50 shares hedges an option
   with a delta of −0.50 on 100 shares.
-- Cash is counted on the day of the trade, not when it settles. Gains and losses on futures
+- Cash is counted on the day of the trade. Interest on it starts when the trade settles. Gains and losses on futures
   and currencies go straight to cash. Cash plus the value of what is held always equals the
   money paid in plus P&L.
 - An order's cost compares its fills with the mid price when it was entered. An
@@ -122,6 +125,7 @@ Conventions worth knowing:
 - US holidays are skipped, but trading hours and early closes are not modelled.
 - Margin uses typical rates, not those of a particular broker, and hedges do not lower it.
   In a margin call, Mango blocks new positions but does not close any for you.
-- No interest is charged or paid on the cash balance.
+- Interest rates on cash are fixed. They do not follow the simulated market, and there is no
+  fee for borrowing shares to sell short.
 - Every future settles in cash at its last price.
 - Options use Black-Scholes with European exercise and no dividends.

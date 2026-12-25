@@ -16,11 +16,13 @@ function add(rows: Position[]): Totals {
 }
 
 /** Where the result and the risk come from, including positions already closed. */
-export function Products({ positions, instruments }: {
+export function Products({ positions, interest, instruments }: {
   positions: Position[];
+  /** On the cash balance, which belongs to no product. */
+  interest: number;
   instruments: Map<string, Instrument>;
 }) {
-  if (!positions.length) return <p className="empty">Nothing traded yet.</p>;
+  if (!positions.length && !interest) return <p className="empty">Nothing traded yet.</p>;
   const rows = TABS.flatMap(({ id, label }) => {
     const own = positions.filter((p) => instruments.get(p.symbol)?.asset_class === id);
     return own.length ? [{ label, totals: add(own) }] : [];
@@ -28,6 +30,10 @@ export function Products({ positions, instruments }: {
   // As at the top of the screen: repo is borrowing against the bonds, not more of them.
   const repo = rows.find((r) => r.label === "Repo")?.totals.gross ?? 0;
   const total = add(positions);
+  if (interest) {
+    rows.push({ label: "Cash", totals: { ...add([]), carry: interest } });
+    total.carry += interest;
+  }
   rows.push({ label: "Total", totals: { ...total, gross: total.gross - repo } });
   return (
     <table>

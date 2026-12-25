@@ -229,6 +229,12 @@ export interface ProductFunds {
 
 export interface Funds {
   paid_in: Decimal;
+  interest: Decimal;
+  /** Due when the next trading day starts, as things stand. */
+  next_interest: Decimal;
+  /** Yearly rates on cash, in percent. */
+  earn_pct: Decimal;
+  borrow_pct: Decimal;
   cash: Decimal;
   equity: Decimal;
   initial: Decimal;
@@ -242,6 +248,15 @@ export interface Transfer {
   /** Negative for a withdrawal. */
   amount: Decimal;
   trade_date: string;
+  ts: string;
+}
+
+export interface CashInterest {
+  /** Negative when charged. */
+  amount: Decimal;
+  trade_date: string;
+  nights: number;
+  balance: Decimal;
   ts: string;
 }
 
@@ -264,6 +279,7 @@ export interface Snapshot {
   };
   funds: Funds;
   transfers: Transfer[];
+  cash_interest: CashInterest[];
   settlements: Settlement[];
   algos: AlgoView[];
   alerts: Alert[];

@@ -116,6 +116,15 @@ class Transfer:
     ts: datetime = field(default_factory=now)
 
 
+@dataclass(frozen=True)
+class CashInterest:
+    amount: Decimal  # negative when charged
+    trade_date: date  # the day it was added
+    nights: int
+    balance: Decimal  # the average it was worked out on
+    ts: datetime = field(default_factory=now)
+
+
 Amount = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=10)]
 Yield = Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)]
 
@@ -273,4 +282,5 @@ class Settlement:
     text: str
     interest: Decimal = ZERO  # cash received, or paid if negative
     price: Decimal | None = None  # set when the position is closed, at this price
+    settle_date: date | None = None  # when the cash moves, if not on trade_date
     ts: datetime = field(default_factory=now)

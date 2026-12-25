@@ -36,7 +36,9 @@ def roll(desk):
 
 
 def pnl(desk):
-    return desk.engine.account(desk.engine.position_views()).net_pnl
+    """The result from positions alone, without interest on the cash balance."""
+    engine = desk.engine
+    return engine.account(engine.position_views()).net_pnl - engine.funds().interest
 
 
 @pytest.mark.parametrize(
