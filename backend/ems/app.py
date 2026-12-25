@@ -33,6 +33,7 @@ from .analytics import Analytics
 from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
 from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
+from .local_only import LocalOnly
 from .market_data import SimulatedMarket
 from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
@@ -287,6 +288,7 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
         simulation.store.close()
 
     app = FastAPI(title="Mango EMS", lifespan=lifespan)
+    app.add_middleware(LocalOnly)
 
     @app.get("/api/instruments")
     async def instruments() -> list[Instrument]:

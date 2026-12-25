@@ -1,15 +1,19 @@
 import csv
 
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from ems.app import Simulation, create_app
 from ems.domain import OrderRequest
 
+LOCAL = "http://127.0.0.1:8000"
+STREAM = "ws://127.0.0.1:8000/ws"
+
 
 @pytest.fixture
 def client():
-    with TestClient(create_app(seed=1)) as c:
+    with TestClient(create_app(seed=1), base_url=LOCAL) as c:
         yield c
 
 
@@ -39,7 +43,7 @@ def test_history_grows_and_unknown_symbols_are_empty():
     for _ in range(8):
         sim.tick()
     assert len(sim.history["EUR/USD"]) == 3
-    with TestClient(create_app(seed=1)) as client:
+    with TestClient(create_app(seed=1), base_url=LOCAL) as client:
         assert len(client.get("/api/history", params={"symbol": "EUR/USD"}).json()) >= 1
         assert client.get("/api/history", params={"symbol": "nope"}).json() == []
 
@@ -57,8 +61,20 @@ def test_csv_export(client):
     assert client.get("/api/export/secrets.csv").status_code == 422
 
 
+def test_other_websites_are_refused(client):
+    elsewhere = {"origin": "https://example.com"}
+    assert client.post("/api/cancel-all", headers=elsewhere).status_code == 403
+    assert client.get("/api/snapshot", headers={"host": "example.com"}).status_code == 403
+    assert client.post("/api/cancel-all", headers={"origin": LOCAL}).status_code == 204
+    # A page on another local port is another site too.
+    other_port = {"origin": "http://127.0.0.1:9999"}
+    assert client.post("/api/cancel-all", headers=other_port).status_code == 403
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(STREAM, headers=elsewhere):
+        pass
+
+
 def test_stream_sends_updates(client):
-    with client.websocket_connect("/ws") as ws:
+    with client.websocket_connect(STREAM) as ws:
         first, second = ws.receive_json(mode="binary"), ws.receive_json(mode="binary")
     assert first["market"] != second["market"]
 

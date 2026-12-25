@@ -90,7 +90,8 @@ Conventions worth knowing:
 
 ## Current limits
 
-- There is no login, so the server only listens on your own machine.
+- There is no login. The server only listens on your own machine, and refuses requests
+  from other websites.
 - US holidays are skipped, but trading hours and early closes are not modelled.
 - Margin is not modelled, and every future settles in cash at its last price.
 - Options use Black-Scholes with European exercise and no dividends.
