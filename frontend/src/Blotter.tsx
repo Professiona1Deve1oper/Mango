@@ -1,0 +1,210 @@
+import { Fragment, useState } from "react";
+import { type Fill, type Instrument, type Order, type Position, post, type Snapshot } from "./api";
+import { day, money, number, pnl, price, quantity, sideLabel, time, tone } from "./format";
+
+const STATUS: Record<Order["status"], string> = {
+  PENDING_NEW: "Sending",
+  WORKING: "Working",
+  PARTIALLY_FILLED: "Part filled",
+  PENDING_CANCEL: "Cancelling",
+  FILLED: "Filled",
+  CANCELED: "Cancelled",
+  REJECTED: "Rejected",
+};
+const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
+type Tab = "positions" | "orders" | "fills";
+
+interface Props {
+  instruments: Map<string, Instrument>;
+  snapshot: Snapshot;
+  onClose: (position: Position) => void;
+  onError: (message: string) => void;
+}
+
+export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
+  const [tab, setTab] = useState<Tab>("positions");
+  const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
+  const run = (path: string) => post(path).catch((e: Error) => onError(e.message));
+
+  const tabs: [Tab, string][] = [
+    ["positions", "Positions"],
+    ["orders", working ? `Orders (${working} working)` : "Orders"],
+    ["fills", "Fills"],
+  ];
+  return (
+    <section className="panel blotter">
+      <nav className="tabs" aria-label="Blotter">
+        {tabs.map(([id, label]) => (
+          <button key={id} aria-current={id === tab} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+        {tab === "orders" && working > 0 && (
+          <button className="action" onClick={() => run("/api/cancel-all")}>
+            Cancel all working
+          </button>
+        )}
+      </nav>
+      <div className="scroll">
+        {tab === "positions" && (
+          <Positions rows={snapshot.positions} instruments={instruments} onClose={onClose} />
+        )}
+        {tab === "orders" && (
+          <Orders rows={snapshot.orders} instruments={instruments}
+            onCancel={(id) => run(`/api/orders/${id}/cancel`)} />
+        )}
+        {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
+      </div>
+    </section>
+  );
+}
+
+function Positions({ rows, instruments, onClose }: {
+  rows: Position[];
+  instruments: Map<string, Instrument>;
+  onClose: Props["onClose"];
+}) {
+  if (!rows.length) return <p className="empty">No positions yet. Fills will show up here.</p>;
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Instrument</th><th>Quantity</th><th>Average</th><th>Mark</th>
+          <th>Unrealized</th><th>Realized</th><th>Fees</th><th>Exposure</th><th>DV01</th><th />
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((p) => {
+          const i = instruments.get(p.symbol)!;
+          const flat = Number(p.quantity) === 0;
+          return (
+            <tr key={p.symbol} className={flat ? "muted" : ""}>
+              <td className="text"><strong>{p.symbol}</strong></td>
+              <td>{quantity(p.quantity)}</td>
+              <td>{flat ? "" : price(p.average_price, i)}</td>
+              <td>{price(p.mark, i)}</td>
+              <td className={tone(p.unrealized)}>{pnl(p.unrealized)}</td>
+              <td className={tone(p.realized)}>{pnl(p.realized)}</td>
+              <td>{money(p.commission, 2)}</td>
+              <td>{money(p.exposure)}</td>
+              <td>{Number(p.dv01) ? money(p.dv01, 2) : ""}</td>
+              <td>{!flat && <button className="action" onClick={() => onClose(p)}>Close…</button>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Orders({ rows, instruments, onCancel }: {
+  rows: Order[];
+  instruments: Map<string, Instrument>;
+  onCancel: (id: string) => void;
+}) {
+  const [open, setOpen] = useState<string>();
+  if (!rows.length) return <p className="empty">No orders yet. Pick an instrument and use the ticket.</p>;
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Order</th><th className="text">Time</th><th className="text">Side</th>
+          <th className="text">Instrument</th><th>Quantity</th><th className="text">Type</th>
+          <th>Filled</th><th>Average</th><th className="text">Status</th><th />
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((o) => {
+          const i = instruments.get(o.symbol);
+          const at = (value: string) => (i ? price(value, i) : value);
+          const level = o.limit_yield
+            ? `${number(o.limit_yield, 4, 2)}% (${o.limit_price ? at(o.limit_price) : ""})`
+            : (o.limit_price ?? o.stop_price) && at((o.limit_price ?? o.stop_price)!);
+          return (
+            <Fragment key={o.id}>
+              <tr>
+                <td className="text">
+                  <button className="link" aria-expanded={open === o.id}
+                    onClick={() => setOpen(open === o.id ? undefined : o.id)}>
+                    {o.id}
+                  </button>
+                </td>
+                <td className="text">{time(o.created_at)}</td>
+                <td className="text"><SideTag side={o.side} instrument={i} /></td>
+                <td className="text"><strong>{o.symbol}</strong></td>
+                <td>{quantity(o.quantity)}</td>
+                <td className="text">
+                  {o.type[0] + o.type.slice(1).toLowerCase()} {level}
+                  {o.time_in_force !== "GTC" && ` ${o.time_in_force}`}
+                </td>
+                <td>{quantity(o.filled_quantity)}</td>
+                <td>{o.average_price && at(o.average_price)}</td>
+                <td className="text">
+                  <span className={o.status === "REJECTED" ? "loss" : ""}>{STATUS[o.status]}</span>
+                  {o.reason && <small>{o.reason}</small>}
+                </td>
+                <td>
+                  {CANCELLABLE.includes(o.status) && (
+                    <button className="action" onClick={() => onCancel(o.id)}>Cancel</button>
+                  )}
+                </td>
+              </tr>
+              {open === o.id && (
+                <tr className="history">
+                  <td colSpan={10}>
+                    <ol>
+                      {o.events.map((e, n) => (
+                        <li key={n}><time>{time(e.ts)}</time>{e.text}</li>
+                      ))}
+                    </ol>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Fills({ rows, instruments }: { rows: Fill[]; instruments: Map<string, Instrument> }) {
+  if (!rows.length) return <p className="empty">No fills yet.</p>;
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th className="text">Time</th><th className="text">Order</th><th className="text">Side</th>
+          <th className="text">Instrument</th><th>Quantity</th><th>Price</th><th>Fee</th>
+          <th className="text">Settles</th><th className="text">Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((f) => {
+          const i = instruments.get(f.symbol)!;
+          return (
+            <tr key={f.execution_id}>
+              <td className="text">{time(f.ts)}</td>
+              <td className="text">{f.order_id}</td>
+              <td className="text"><SideTag side={f.side} instrument={i} /></td>
+              <td className="text"><strong>{f.symbol}</strong></td>
+              <td>{quantity(f.quantity)}</td>
+              <td>{price(f.price, i)}</td>
+              <td>{money(f.commission, 2)}</td>
+              <td className="text">{day(f.settle_date)}</td>
+              <td className="text">
+                {f.yield_pct && `Yield ${number(f.yield_pct, 3)}%, accrued ${money(f.accrued_interest!, 2)}`}
+                {f.repo_interest && `Interest ${money(f.repo_interest, 2)} due ${day(f.end_date!)}`}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function SideTag({ side, instrument }: { side: "BUY" | "SELL"; instrument: Instrument | undefined }) {
+  const label = instrument ? sideLabel(side, instrument) : side;
+  return <span className={`side ${side.toLowerCase()}`}>{label}</span>;
+}

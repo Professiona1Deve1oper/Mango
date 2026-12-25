@@ -1,0 +1,208 @@
+"""Core types. Money, prices and quantities are Decimal throughout."""
+
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Self
+
+from pydantic import BaseModel, Field, model_validator
+
+ZERO = Decimal(0)
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class AssetClass(StrEnum):
+    EQUITY = "EQUITY"
+    OPTION = "OPTION"
+    FUTURE = "FUTURE"
+    BOND = "BOND"
+    REPO = "REPO"
+    YIELD = "YIELD"  # futures quoted directly in yield
+    FX = "FX"
+
+
+class Side(StrEnum):
+    """For repo, the "price" is a rate: BUY borrows cash and pays the rate
+    (a repo); SELL lends cash and receives it (a reverse repo)."""
+
+    BUY = "BUY"
+    SELL = "SELL"
+
+    @property
+    def sign(self) -> int:
+        return 1 if self is Side.BUY else -1
+
+
+class OrderType(StrEnum):
+    MARKET = "MARKET"
+    LIMIT = "LIMIT"
+    STOP = "STOP"
+
+
+class TimeInForce(StrEnum):
+    GTC = "GTC"  # good till cancelled
+    IOC = "IOC"  # fill what you can now, cancel the rest
+    FOK = "FOK"  # fill all of it now, or none
+
+
+class OrderStatus(StrEnum):
+    PENDING_NEW = "PENDING_NEW"
+    WORKING = "WORKING"
+    PARTIALLY_FILLED = "PARTIALLY_FILLED"
+    PENDING_CANCEL = "PENDING_CANCEL"
+    FILLED = "FILLED"
+    CANCELED = "CANCELED"
+    REJECTED = "REJECTED"
+
+    @property
+    def is_open(self) -> bool:
+        return self not in (OrderStatus.FILLED, OrderStatus.CANCELED, OrderStatus.REJECTED)
+
+
+@dataclass(frozen=True)
+class Instrument:
+    symbol: str
+    name: str
+    asset_class: AssetClass
+    tick: Decimal
+    lot: Decimal
+    # Value of a 1.0 price move on a quantity of 1, in `currency`.
+    multiplier: Decimal
+    quantity_unit: str
+    currency: str = "USD"
+    expiry: date | None = None
+    # Options
+    underlying: str | None = None
+    strike: Decimal | None = None
+    right: str | None = None  # "C" or "P"
+    # Bonds
+    coupon: Decimal | None = None
+    maturity: date | None = None
+    tenor_years: int | None = None
+    # Repo
+    start_date: date | None = None
+    end_date: date | None = None
+    collateral: str | None = None
+    haircut_pct: Decimal | None = None
+    # USD gain per unit when yields fall by 1bp, where it is a contract constant.
+    # Bond DV01 is computed from the live price instead.
+    fixed_dv01: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class Quote:
+    symbol: str
+    bid: Decimal
+    ask: Decimal
+    bid_size: Decimal
+    ask_size: Decimal
+    ts: datetime = field(default_factory=now)
+
+    @property
+    def mid(self) -> Decimal:
+        return (self.bid + self.ask) / 2
+
+
+Amount = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=10)]
+
+
+class OrderRequest(BaseModel):
+    client_order_id: str = Field(min_length=1, max_length=64)
+    symbol: str
+    side: Side
+    type: OrderType
+    quantity: Amount
+    limit_price: Amount | None = None
+    # Bonds only: a limit given as a yield, converted to a price on entry.
+    limit_yield: Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)] | None = None
+    stop_price: Amount | None = None
+    time_in_force: TimeInForce = TimeInForce.GTC
+
+    @model_validator(mode="after")
+    def _prices_match_type(self) -> Self:
+        limits = (self.limit_price is not None) + (self.limit_yield is not None)
+        if self.type is OrderType.LIMIT and limits != 1:
+            raise ValueError("A limit order needs either a limit price or a limit yield")
+        if self.type is not OrderType.LIMIT and limits:
+            raise ValueError("Only limit orders take a limit")
+        if (self.type is OrderType.STOP) != (self.stop_price is not None):
+            raise ValueError("A stop price goes with a stop order, and only with one")
+        if self.type is OrderType.STOP and self.time_in_force is not TimeInForce.GTC:
+            raise ValueError("Stop orders must be GTC")
+        return self
+
+
+@dataclass(frozen=True)
+class OrderEvent:
+    ts: datetime
+    status: OrderStatus
+    text: str
+
+
+@dataclass
+class Order:
+    id: str
+    client_order_id: str
+    symbol: str
+    side: Side
+    type: OrderType
+    quantity: Decimal
+    limit_price: Decimal | None
+    limit_yield: Decimal | None
+    stop_price: Decimal | None
+    time_in_force: TimeInForce
+    venue: str
+    status: OrderStatus = OrderStatus.PENDING_NEW
+    filled_quantity: Decimal = ZERO
+    average_price: Decimal | None = None
+    reason: str | None = None
+    created_at: datetime = field(default_factory=now)
+    events: list[OrderEvent] = field(default_factory=list)
+
+    @property
+    def remaining(self) -> Decimal:
+        return max(self.quantity - self.filled_quantity, ZERO)
+
+
+class ReportKind(StrEnum):
+    ACCEPTED = "ACCEPTED"
+    TRIGGERED = "TRIGGERED"
+    FILL = "FILL"
+    CANCELED = "CANCELED"
+    CANCEL_REJECTED = "CANCEL_REJECTED"
+    REJECTED = "REJECTED"
+
+
+@dataclass(frozen=True)
+class ExecutionReport:
+    """What a venue tells the engine about an order."""
+
+    kind: ReportKind
+    order_id: str
+    execution_id: str = ""  # fills only; unique per venue
+    quantity: Decimal = ZERO
+    price: Decimal = ZERO
+    commission: Decimal = ZERO
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class Fill:
+    execution_id: str
+    order_id: str
+    symbol: str
+    side: Side
+    quantity: Decimal
+    price: Decimal
+    commission: Decimal
+    venue: str
+    settle_date: date
+    ts: datetime = field(default_factory=now)
+    yield_pct: Decimal | None = None  # bonds
+    accrued_interest: Decimal | None = None  # bonds
+    repo_interest: Decimal | None = None  # repo, due at end_date
+    end_date: date | None = None  # repo

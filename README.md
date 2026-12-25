@@ -1,1 +1,78 @@
 # Mango
+
+A multi-asset execution management system (EMS): enter orders, check them against
+risk limits, route them to a venue, and track fills, positions and P&L.
+
+**It trades against a built-in simulated market.** Prices are made up, no real
+orders are sent, and no accounts or API keys are needed.
+
+| Product | What is specific to it |
+|---|---|
+| Stocks | Per-share fees |
+| Options | Priced from the underlying stock, with implied volatility and Greeks |
+| Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
+| Bonds | US Treasuries, ordered by price or by yield, with accrued interest and DV01 |
+| Repo | Borrow or lend cash by rate and term, with interest, collateral and haircut |
+| Yields | Live Treasury yield curve, and 10-year yield futures |
+| Forex | Spot pairs, with P&L converted to USD |
+
+## Run it
+
+Needs Python 3.12+ and Node 22+.
+
+```bash
+cd frontend && npm install && npm run build
+```
+
+```bash
+cd backend && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+```
+
+```bash
+cd backend && .venv/bin/python -m ems
+```
+
+Then open http://127.0.0.1:8000. On Windows, use `.venv\Scripts\` in place of
+`.venv/bin/`. The API reference is at http://127.0.0.1:8000/docs.
+
+To work on the frontend, leave the backend running, run `npm run dev` in
+`frontend`, and open the address it prints. To run the tests:
+
+```bash
+cd backend && .venv/bin/pytest
+```
+
+## How it works
+
+```
+screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ── simulated market
+                                          │
+                       risk.py · positions.py · analytics.py · pricing.py
+```
+
+- `engine.py` owns the order lifecycle. Venues report back to it, and it copes with
+  duplicate fills and with fills that cross a cancel.
+- `risk.py` runs before every order: order value, position, gross exposure, DV01,
+  how far a limit is through the market, and stale prices. Limits are set in
+  `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
+- `instruments.py` lists what can be traded. Expiries and maturities are worked out
+  from today's date.
+- `venues/__init__.py` defines what a real broker or exchange connection must implement.
+
+Conventions worth knowing:
+
+- Repo is quoted as a rate. Buying borrows cash and pays the rate; selling lends cash
+  and receives it.
+- DV01 is the USD gain when yields fall by 0.01%.
+- Option positions count towards risk limits at the full value of the underlying
+  shares, not the premium.
+
+## Current limits
+
+- Orders and positions are kept in memory and are lost when the server stops.
+- There is no login, so the server only listens on your own machine.
+- Exchange holidays and trading hours are not modelled; only weekends are skipped.
+- Expiry, exercise, coupons, repo maturity and margin are not processed. Restart the
+  server each day to roll the dates.
+- Orders can be cancelled but not amended.
+- Options use Black-Scholes with European exercise and no dividends.

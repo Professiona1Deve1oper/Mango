@@ -1,0 +1,108 @@
+"""Pricing maths: Treasury price/yield and Black-Scholes options.
+
+Floats are used here because these are model values. Anything that becomes an
+order price is rounded back to a Decimal tick by the caller.
+"""
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+
+from .dates import add_months
+
+
+def _solve(f: Callable[[float], float], target: float, low: float, high: float) -> float:
+    """Bisection for a monotonic f. Returns the nearer bound if out of range."""
+    rising = f(high) > f(low)
+    for _ in range(60):
+        middle = (low + high) / 2
+        if (f(middle) < target) == rising:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
+
+
+# --- Bonds: semi-annual coupons, actual/actual, quoted per 100 face ---
+
+
+def _coupon_schedule(maturity: date, settle: date) -> tuple[int, float]:
+    """Coupons left, and the fraction of the current period still to run."""
+    if settle >= maturity:
+        raise ValueError("Bond has matured")
+    count = 1
+    while add_months(maturity, -6 * count) > settle:
+        count += 1
+    previous = add_months(maturity, -6 * count)
+    following = add_months(maturity, -6 * (count - 1))
+    return count, (following - settle).days / (following - previous).days
+
+
+def accrued_interest(coupon_pct: float, maturity: date, settle: date) -> float:
+    _, fraction = _coupon_schedule(maturity, settle)
+    return coupon_pct / 2 * (1 - fraction)
+
+
+def bond_price(coupon_pct: float, maturity: date, settle: date, yield_pct: float) -> float:
+    """Clean price from a yield to maturity."""
+    count, fraction = _coupon_schedule(maturity, settle)
+    discount = 1 / (1 + yield_pct / 200)
+    dirty = sum(coupon_pct / 2 * discount ** (fraction + k) for k in range(count))
+    dirty += 100 * discount ** (fraction + count - 1)
+    return dirty - coupon_pct / 2 * (1 - fraction)
+
+
+def bond_yield(coupon_pct: float, maturity: date, settle: date, price: float) -> float:
+    """Yield to maturity from a clean price."""
+    return _solve(lambda y: bond_price(coupon_pct, maturity, settle, y), price, -10, 100)
+
+
+def bond_dv01(coupon_pct: float, maturity: date, settle: date, yield_pct: float) -> float:
+    """Price gain per 100 face when the yield falls by 1bp."""
+    up = bond_price(coupon_pct, maturity, settle, yield_pct + 0.005)
+    down = bond_price(coupon_pct, maturity, settle, yield_pct - 0.005)
+    return down - up
+
+
+# --- Options: Black-Scholes, European exercise, no dividends ---
+
+
+@dataclass(frozen=True)
+class OptionValue:
+    price: float
+    delta: float
+    gamma: float
+    vega: float  # per volatility point
+    theta: float  # per calendar day
+
+
+def _cdf(x: float) -> float:
+    return math.erfc(-x / math.sqrt(2)) / 2
+
+
+def option_value(
+    right: str, spot: float, strike: float, years: float, rate: float, vol: float
+) -> OptionValue:
+    root = math.sqrt(years)
+    d1 = (math.log(spot / strike) + (rate + vol * vol / 2) * years) / (vol * root)
+    d2 = d1 - vol * root
+    density = math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi)
+    present_strike = strike * math.exp(-rate * years)
+    sign = 1 if right == "C" else -1
+    return OptionValue(
+        price=sign * (spot * _cdf(sign * d1) - present_strike * _cdf(sign * d2)),
+        delta=sign * _cdf(sign * d1),
+        gamma=density / (spot * vol * root),
+        vega=spot * density * root / 100,
+        theta=(
+            -spot * density * vol / (2 * root) - sign * rate * present_strike * _cdf(sign * d2)
+        )
+        / 365,
+    )
+
+
+def implied_vol(
+    right: str, spot: float, strike: float, years: float, rate: float, price: float
+) -> float:
+    return _solve(lambda v: option_value(right, spot, strike, years, rate, v).price, price, 0.01, 5)

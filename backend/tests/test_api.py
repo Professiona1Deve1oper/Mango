@@ -1,0 +1,52 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from ems.app import Simulation, create_app
+from ems.domain import OrderRequest
+
+
+@pytest.fixture
+def client():
+    with TestClient(create_app(seed=1)) as c:
+        yield c
+
+
+def order(symbol="AAPL", **changes):
+    return {"client_order_id": "a", "symbol": symbol, "side": "BUY", "type": "MARKET",
+            "quantity": "1", **changes}  # fmt: skip
+
+
+def test_order_round_trip(client):
+    placed = client.post("/api/orders", json=order()).json()
+    assert placed["status"] == "FILLED"
+    snapshot = client.get("/api/snapshot").json()
+    assert snapshot["orders"][0]["id"] == placed["id"]
+    assert snapshot["positions"][0]["symbol"] == "AAPL"
+    assert len(snapshot["market"]) == len(client.get("/api/instruments").json())
+
+
+def test_errors(client):
+    assert client.post("/api/orders", json=order(quantity="0")).status_code == 422
+    assert client.post("/api/orders/nope/cancel").status_code == 404
+    client.post("/api/orders", json=order())
+    assert client.post("/api/orders", json=order(quantity="2")).status_code == 409
+
+
+def test_stream_sends_updates(client):
+    with client.websocket_connect("/ws") as ws:
+        first, second = ws.receive_json(mode="binary"), ws.receive_json(mode="binary")
+    assert first["market"] != second["market"]
+
+
+def test_every_instrument_trades_through_many_ticks():
+    sim = Simulation(seed=7)
+    for n, (symbol, i) in enumerate(sim.instruments.items()):
+        placed = sim.engine.submit(
+            OrderRequest(client_order_id=str(n), symbol=symbol, side="BUY", type="MARKET",
+                         quantity=i.lot)
+        )  # fmt: skip
+        assert placed.status == "FILLED", (symbol, placed.reason)
+    for _ in range(300):
+        sim.tick()
+    assert all(q.bid < q.ask for q in sim.engine.quotes.values())
+    assert len(sim.snapshot().positions) == len(sim.instruments)

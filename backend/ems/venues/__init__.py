@@ -1,0 +1,27 @@
+"""The contract between the engine and anywhere orders are sent."""
+
+from collections.abc import Callable
+from typing import Protocol
+
+from ..domain import ExecutionReport, Order
+
+ReportHandler = Callable[[ExecutionReport], None]
+
+
+class Venue(Protocol):
+    """Implement this to connect a real broker or exchange.
+
+    Neither method may block: queue the network call and return. Everything
+    that happens to an order afterwards is delivered to the report handler, on
+    the event loop thread, whenever it arrives.
+    """
+
+    name: str
+
+    def connect(self, on_report: ReportHandler) -> None: ...
+
+    def submit(self, order: Order) -> None:
+        """Send an order. Raise only if it was definitely not sent."""
+
+    def cancel(self, order: Order) -> None:
+        """Ask to cancel. The answer is a CANCELED or CANCEL_REJECTED report."""
