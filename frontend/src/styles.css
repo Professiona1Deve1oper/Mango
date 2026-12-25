@@ -144,3 +144,8 @@ progress::-moz-progress-bar { background: var(--text); }
 .bar i { position: absolute; top: 0; bottom: 0; }
 .bar .up { background: var(--gain); border-radius: 0 4px 4px 0; }
 .bar .down { background: var(--loss); border-radius: 4px 0 0 4px; }
+.charts figcaption { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 24px; }
+.alerts, .alerts form { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.alerts input { width: 100px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+.notices { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
+.notices > div { display: flex; justify-content: space-between; align-items: start; gap: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5); }

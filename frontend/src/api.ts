@@ -196,6 +196,15 @@ export interface Day {
   total: Decimal;
 }
 
+export interface Alert {
+  id: number;
+  symbol: string;
+  price: Decimal;
+  rising: boolean;
+  created_at: string;
+  reached_at: string | null;
+}
+
 export interface Snapshot {
   market: MarketRow[];
   orders: Order[];
@@ -214,6 +223,7 @@ export interface Snapshot {
   };
   settlements: Settlement[];
   algos: AlgoView[];
+  alerts: Alert[];
   limits: RiskLimits;
   usage: Usage;
   stress: StressResult[];
@@ -250,6 +260,8 @@ function errorText(body: unknown, status: number): string {
 
 export const post = <T,>(path: string, body: unknown = {}) => send<T>("POST", path, body);
 export const put = <T,>(path: string, body: unknown) => send<T>("PUT", path, body);
+
+export const remove = (path: string) => send<null>("DELETE", path, {});
 
 async function send<T>(method: string, path: string, body: unknown): Promise<T> {
   let response: Response;

@@ -3,6 +3,7 @@ import { type AssetClass, post, type Side, useEms } from "./api";
 import { Blotter } from "./Blotter";
 import { day, money, pnl, tone } from "./format";
 import { Market } from "./Market";
+import { Notices } from "./Notices";
 import { Ticket } from "./Ticket";
 
 interface Pick {
@@ -77,7 +78,7 @@ export function App() {
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
           selected={instrument.symbol}
-          position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} onPick={choose} />
+          position={snapshot.positions.find((p) => p.symbol === instrument.symbol)} alerts={snapshot.alerts} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
@@ -88,6 +89,7 @@ export function App() {
             choose(p.symbol, Number(p.quantity) > 0 ? "SELL" : "BUY", p.quantity.replace("-", ""));
           }} />
       </main>
+      <Notices snapshot={snapshot} instruments={instruments} />
     </div>
   );
 }

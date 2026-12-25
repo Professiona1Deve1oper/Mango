@@ -1,6 +1,6 @@
-import { type PointerEvent, useEffect, useState } from "react";
-import type { Instrument } from "./api";
-import { price, time } from "./format";
+import { type FormEvent, type PointerEvent, useEffect, useState } from "react";
+import { type Alert, type Instrument, post, remove } from "./api";
+import { price, snapToTick, time } from "./format";
 import { useWidth } from "./useWidth";
 
 type Point = [at: number, value: number];
@@ -15,9 +15,11 @@ interface Props {
   mid: number;
   /** What the position was opened at, if there is one. */
   average: number | undefined;
+  /** Those still waiting. */
+  alerts: Alert[];
 }
 
-export function PriceChart({ instrument: i, mid, average }: Props) {
+export function PriceChart({ instrument: i, mid, average, alerts }: Props) {
   const [figure, W] = useWidth();
   const [points, setPoints] = useState<Point[]>([]);
   const [hover, setHover] = useState<number>();
@@ -48,7 +50,7 @@ export function PriceChart({ instrument: i, mid, average }: Props) {
   if (points.length < 2) {
     return (
       <figure ref={figure}>
-        <figcaption>{caption}</figcaption>
+        <Caption text={caption} instrument={i} alerts={alerts} />
         <p className="empty" style={{ height: H }}>Collecting prices…</p>
       </figure>
     );
@@ -89,7 +91,7 @@ export function PriceChart({ instrument: i, mid, average }: Props) {
 
   return (
     <figure ref={figure}>
-      <figcaption>{caption}</figcaption>
+      <Caption text={caption} instrument={i} alerts={alerts} />
       <svg width={W} height={H} onPointerMove={track} onPointerLeave={() => setHover(undefined)}
         role="img" aria-label={`${caption}. Now ${price(last[1], i)}.`}>
         {[0.1, 0.5, 0.9].map((share) => {
@@ -122,5 +124,52 @@ export function PriceChart({ instrument: i, mid, average }: Props) {
         </div>
       )}
     </figure>
+  );
+}
+
+function Caption({ text, instrument: i, alerts }: { text: string; instrument: Instrument; alerts: Alert[] }) {
+  const [level, setLevel] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await post<Alert>("/api/alerts", { symbol: i.symbol, price: level });
+      setLevel(undefined);
+      setError(undefined);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <figcaption>
+      {text}
+      <span className="alerts">
+        {alerts.map((a) => (
+          <button key={a.id} className="action" title="Remove this alert"
+            aria-label={`Remove alert at ${price(a.price, i)}`}
+            onClick={() => remove(`/api/alerts/${a.id}`).catch((e: Error) => setError(e.message))}>
+            Alert at {price(a.price, i)} ✕
+          </button>
+        ))}
+        {level === undefined ? (
+          <button className="action" onClick={() => setLevel("")}>Set alert…</button>
+        ) : (
+          <form onSubmit={submit}>
+            <input type="number" required min="0" step="any" autoFocus value={level}
+              aria-label="Alert me when the mid price reaches" placeholder="Price"
+              onChange={(e) => setLevel(e.target.value)}
+              onBlur={() => setLevel(snapToTick(level, i.tick))} />
+            <button className="action">Set alert</button>
+            <button type="button" className="action"
+              onClick={() => { setLevel(undefined); setError(undefined); }}>
+              Not now
+            </button>
+          </form>
+        )}
+        {error && <span role="alert" className="loss">{error}</span>}
+      </span>
+    </figcaption>
   );
 }

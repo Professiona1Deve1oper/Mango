@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
 from . import dates
+from .alerts import Alert, AlertBook, AlertRefused, AlertRequest
 from .algos import (
     Algo,
     AlgoManager,
@@ -86,6 +87,7 @@ class Snapshot:
     account: Account
     settlements: list[Settlement]
     algos: list[AlgoView]
+    alerts: list[Alert]
     limits: RiskLimits
     usage: Usage
     stress: list[StressResult]
@@ -139,6 +141,7 @@ class Simulation:
         }
         self.engine = Engine(self.listed, self.venues, store=self.store)
         self.algos = AlgoManager(self.engine)
+        self.alerts = AlertBook(self.store)
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
             self.market.restore(saved)
@@ -166,6 +169,7 @@ class Simulation:
                 del self.history[symbol]
         self._update_quotes()
         self.algos.tick()
+        self.alerts.tick(self.engine.quotes)
 
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
@@ -234,6 +238,7 @@ class Simulation:
             account=account,
             settlements=e.settlements[: -HISTORY - 1 : -1],
             algos=self.algos.views()[:HISTORY],
+            alerts=self.alerts.alerts[::-1],
             limits=e.limits,
             usage=e.risk_usage(),
             stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
@@ -359,6 +364,20 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
             raise HTTPException(404, "Unknown algorithm") from None
         await publish()
         return algo
+
+    @app.post("/api/alerts")
+    async def add_alert(request: AlertRequest) -> Alert:
+        try:
+            alert = simulation.alerts.add(request, engine.quotes)
+        except AlertRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        await publish()
+        return alert
+
+    @app.delete("/api/alerts/{alert_id}", status_code=204)
+    async def remove_alert(alert_id: int) -> None:
+        simulation.alerts.remove(alert_id)
+        await publish()
 
     @app.put("/api/risk-limits", status_code=204)
     async def risk_limits(limits: RiskLimits) -> None:

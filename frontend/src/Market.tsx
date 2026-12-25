@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { AssetClass, Instrument, MarketRow, Position, Side } from "./api";
+import type { Alert, AssetClass, Instrument, MarketRow, Position, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
 import { PriceChart } from "./PriceChart";
 import { type CurvePoint, YieldCurve } from "./YieldCurve";
@@ -80,10 +80,11 @@ interface Props {
   onTab: (tab: AssetClass) => void;
   selected: string;
   position: Position | undefined;
+  alerts: Alert[];
   onPick: (symbol: string, side?: Side) => void;
 }
 
-export function Market({ instruments, rows, tab, onTab, selected, position, onPick }: Props) {
+export function Market({ instruments, rows, tab, onTab, selected, position, alerts, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
     return i && row.listed ? [{ i, row }] : [];
@@ -159,6 +160,7 @@ export function Market({ instruments, rows, tab, onTab, selected, position, onPi
         {tab === "YIELD" && <YieldCurve points={curve} />}
         {current && (
           <PriceChart key={selected} instrument={current.i} mid={mid(current.row)}
+            alerts={alerts.filter((a) => a.symbol === selected && !a.reached_at)}
             average={position && Number(position.quantity) ? Number(position.average_price) : undefined} />
         )}
       </div>
