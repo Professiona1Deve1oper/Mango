@@ -119,3 +119,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
   main { display: flex; flex-direction: column; }
   .ticket { overflow: visible; }
 }
+.actions { display: inline-flex; gap: 6px; }
+.amend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 4px 0; }
+.amend label { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.amend input { width: 130px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { type FormEvent, Fragment, useState } from "react";
 import {
   type Fill,
   type Instrument,
@@ -8,7 +8,7 @@ import {
   type Settlement,
   type Snapshot,
 } from "./api";
-import { day, money, number, pnl, price, quantity, sideLabel, time, tone } from "./format";
+import { day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
   PENDING_NEW: "Sending",
@@ -119,6 +119,7 @@ function Orders({ rows, instruments, onCancel }: {
   onCancel: (id: string) => void;
 }) {
   const [open, setOpen] = useState<string>();
+  const [amending, setAmending] = useState<string>();
   if (!rows.length) return <p className="empty">No orders yet. Pick an instrument and use the ticket.</p>;
   return (
     <table>
@@ -161,10 +162,23 @@ function Orders({ rows, instruments, onCancel }: {
                 </td>
                 <td>
                   {CANCELLABLE.includes(o.status) && (
-                    <button className="action" onClick={() => onCancel(o.id)}>Cancel</button>
+                    <span className="actions">
+                      <button className="action" aria-expanded={amending === o.id}
+                        onClick={() => setAmending(amending === o.id ? undefined : o.id)}>
+                        Amend
+                      </button>
+                      <button className="action" onClick={() => onCancel(o.id)}>Cancel</button>
+                    </span>
                   )}
                 </td>
               </tr>
+              {amending === o.id && i && CANCELLABLE.includes(o.status) && (
+                <tr>
+                  <td colSpan={10}>
+                    <AmendForm order={o} instrument={i} onDone={() => setAmending(undefined)} />
+                  </td>
+                </tr>
+              )}
               {open === o.id && (
                 <tr className="history">
                   <td colSpan={10}>
@@ -181,6 +195,49 @@ function Orders({ rows, instruments, onCancel }: {
         })}
       </tbody>
     </table>
+  );
+}
+
+function AmendForm({ order, instrument: i, onDone }: {
+  order: Order;
+  instrument: Instrument;
+  onDone: () => void;
+}) {
+  const field = order.limit_yield ? "limit_yield" : order.limit_price ? "limit_price" : "stop_price";
+  const [total, setTotal] = useState(trim(order.quantity));
+  const [level, setLevel] = useState(trim(order[field] ?? ""));
+  const [error, setError] = useState<string>();
+  const hasLevel = order[field] !== null && !(field === "stop_price" && order.triggered);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await post(`/api/orders/${order.id}/amend`, { quantity: total, ...(hasLevel && { [field]: level }) });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <form className="amend" onSubmit={submit}>
+      <label>
+        Total quantity
+        <input type="number" required min={i.lot} step={i.lot} value={total}
+          onChange={(e) => setTotal(e.target.value)} autoFocus />
+      </label>
+      {hasLevel && (
+        <label>
+          {{ limit_yield: "Limit yield %", limit_price: "Limit", stop_price: "Stop" }[field]}
+          <input type="number" required step="any" value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            onBlur={() => field !== "limit_yield" && setLevel(snapToTick(level, i.tick))} />
+        </label>
+      )}
+      <button className="action">Send amendment</button>
+      <button type="button" className="action" onClick={onDone}>Keep as it is</button>
+      {error && <span role="alert" className="loss">{error}</span>}
+    </form>
   );
 }
 

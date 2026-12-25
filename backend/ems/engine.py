@@ -5,6 +5,7 @@ and tests need no event loop.
 """
 
 import contextlib
+import dataclasses
 import itertools
 import logging
 from collections.abc import Iterable, Iterator, Mapping, Set
@@ -16,6 +17,7 @@ from . import analytics as an
 from . import dates, risk
 from .domain import (
     ZERO,
+    AmendRequest,
     AssetClass,
     ExecutionReport,
     Fill,
@@ -30,6 +32,7 @@ from .domain import (
     Settlement,
     SettlementKind,
     Side,
+    Terms,
     now,
 )
 from .positions import Position
@@ -47,6 +50,10 @@ class UnknownOrder(Exception):
 
 class DuplicateOrder(Exception):
     pass
+
+
+class AmendRefused(Exception):
+    """The order carries on unchanged. The message says why."""
 
 
 @dataclass(frozen=True)
@@ -229,10 +236,7 @@ class Engine:
         self.orders[order.id] = order
         self._record(order, OrderStatus.PENDING_NEW, "Received")
 
-        reason = self._validate(order, instrument, venue) or risk.check(
-            order, instrument, self.limits, self.quotes, self.analytics, self.instruments,
-            before, self._worst_case_positions(),
-        )  # fmt: skip
+        reason = self._validate(order, instrument, venue) or self._check_risk(order, before)
         if reason:
             with self._saving():
                 self._reject(order, reason)
@@ -264,6 +268,73 @@ class Engine:
                     self._record(order, previous, "Cancel could not be sent")
         return order
 
+    def amend(self, order_id: str, request: AmendRequest) -> Order:
+        order = self.orders.get(order_id)
+        if order is None:
+            raise UnknownOrder(order_id)
+        with self._saving():
+            before = self._worst_case_positions()
+            reason = self._prepare_amendment(order, request, before)
+            if reason:
+                if order.status.is_open:
+                    self._record(order, order.status, f"Amendment refused: {reason}")
+                raise AmendRefused(reason)
+            self._record(order, order.status, "Amendment sent")
+            self._save()
+            try:
+                self._venue_for(order).amend(order)
+            except Exception:
+                log.exception("Could not send amendment for %s", order.id)
+                order.amendment = None
+                self._record(order, order.status, "Amendment could not be sent")
+                raise AmendRefused("The amendment could not be sent") from None
+        return order
+
+    def _prepare_amendment(
+        self, order: Order, request: AmendRequest, before: risk.WorstCase
+    ) -> str | None:
+        """Set `order.amendment`, or say why it is not allowed."""
+        if not order.status.is_open:
+            return "The order is no longer working"
+        if order.status is OrderStatus.PENDING_CANCEL or order.amendment:
+            return "The order is already being changed"
+        by_price = request.limit_price is not None
+        by_yield = request.limit_yield is not None
+        if (by_price or by_yield) and order.type is not OrderType.LIMIT:
+            return "Only limit orders have a limit"
+        if request.stop_price is not None and (
+            order.type is not OrderType.STOP or order.triggered
+        ):
+            return "Only stop orders that have not triggered have a stop price"
+
+        proposed = dataclasses.replace(
+            order,
+            quantity=request.quantity or order.quantity,
+            limit_price=request.limit_price or order.limit_price,
+            limit_yield=request.limit_yield if by_price or by_yield else order.limit_yield,
+            stop_price=request.stop_price or order.stop_price,
+        )
+        instrument = self.instruments[order.symbol]
+        if reason := self._validate(proposed, instrument, self._venue_for(order)):
+            return reason
+        if proposed.quantity <= order.filled_quantity:
+            return f"{order.filled_quantity:f} has already filled; cancel the order instead"
+        terms = Terms(
+            proposed.quantity, proposed.limit_price, proposed.limit_yield, proposed.stop_price
+        )
+        if terms == Terms(
+            order.quantity, order.limit_price, order.limit_yield, order.stop_price
+        ):
+            return "Nothing would change"
+
+        order.amendment = terms
+        # Only making the order smaller can always go through.
+        if proposed.quantity > order.quantity or proposed.limit_price != order.limit_price:
+            if reason := self._check_risk(proposed, before):
+                order.amendment = None
+                return reason
+        return None
+
     def cancel_all(self) -> None:
         for order in self.open_orders():
             self.cancel(order.id)
@@ -277,6 +348,12 @@ class Engine:
 
     def open_orders(self) -> list[Order]:
         return [o for o in self.orders.values() if o.status.is_open]
+
+    def _check_risk(self, order: Order, before: risk.WorstCase) -> str | None:
+        return risk.check(
+            order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
+            self.instruments, before, self._worst_case_positions(),
+        )  # fmt: skip
 
     def _validate(
         self, order: Order, instrument: Instrument | None, venue: Venue | None
@@ -319,7 +396,10 @@ class Engine:
         shorts = {s: -p.quantity for s, p in self.positions.items()}
         for order in self.open_orders():
             side = longs if order.side.sign > 0 else shorts
-            side[order.symbol] = side.get(order.symbol, ZERO) + order.remaining
+            # Until an amendment is confirmed, either version could fill.
+            quantity = max(order.quantity, order.amendment.quantity if order.amendment else ZERO)
+            could_fill = max(quantity - order.filled_quantity, ZERO)
+            side[order.symbol] = side.get(order.symbol, ZERO) + could_fill
         worst = {
             s: max(longs.get(s, ZERO), shorts.get(s, ZERO)) for s in longs.keys() | shorts.keys()
         }
@@ -450,6 +530,21 @@ class Engine:
                     OrderStatus.PARTIALLY_FILLED if order.filled_quantity else OrderStatus.WORKING
                 )
                 self._record(order, status, f"Cancel rejected: {report.reason}")
+            case ReportKind.AMENDED if order.amendment:
+                terms, order.amendment = order.amendment, None
+                for name, value in dataclasses.asdict(terms).items():
+                    setattr(order, name, value)
+                # It may have filled while the amendment was on its way.
+                done = order.filled_quantity >= order.quantity
+                level = order.limit_price or order.stop_price
+                self._record(
+                    order,
+                    OrderStatus.FILLED if done else order.status,
+                    f"Amended to {order.quantity:f}" + (f" at {level:f}" if level else ""),
+                )
+            case ReportKind.AMEND_REJECTED:
+                order.amendment = None
+                self._record(order, order.status, f"Amendment rejected: {report.reason}")
             case ReportKind.REJECTED:
                 self._reject(order, report.reason)
 
@@ -508,6 +603,8 @@ class Engine:
 
     def _record(self, order: Order, status: OrderStatus, text: str) -> None:
         order.status = status
+        if not status.is_open:
+            order.amendment = None
         order.events.append(OrderEvent(now(), status, text))
         self._changed_orders[order.id] = order
 

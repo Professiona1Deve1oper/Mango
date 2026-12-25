@@ -16,8 +16,8 @@ from pydantic import BaseModel, TypeAdapter
 
 from . import dates
 from .analytics import Analytics
-from .domain import AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
-from .engine import Account, DuplicateOrder, Engine, PositionView, UnknownOrder
+from .domain import AmendRequest, AssetClass, Fill, Instrument, Order, OrderRequest, Quote, Settlement
+from .engine import Account, AmendRefused, DuplicateOrder, Engine, PositionView, UnknownOrder
 from .instruments import build_catalog
 from .market_data import SimulatedMarket
 from .store import Store
@@ -186,6 +186,17 @@ def create_app(seed: int | None = None, store: Store | None = None) -> FastAPI:
             raise HTTPException(404, "Unknown order") from None
         await publish()
         return order
+
+    @app.post("/api/orders/{order_id}/amend")
+    async def amend(order_id: str, request: AmendRequest) -> Order:
+        try:
+            return engine.amend(order_id, request)
+        except UnknownOrder:
+            raise HTTPException(404, "Unknown order") from None
+        except AmendRefused as refused:
+            raise HTTPException(409, str(refused)) from None
+        finally:
+            await publish()
 
     @app.post("/api/cancel-all", status_code=204)
     async def cancel_all() -> None:

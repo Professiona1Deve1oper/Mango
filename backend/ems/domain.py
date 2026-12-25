@@ -108,6 +108,7 @@ class Quote:
 
 
 Amount = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=10)]
+Yield = Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)]
 
 
 class OrderRequest(BaseModel):
@@ -118,7 +119,7 @@ class OrderRequest(BaseModel):
     quantity: Amount
     limit_price: Amount | None = None
     # Bonds only: a limit given as a yield, converted to a price on entry.
-    limit_yield: Annotated[Decimal, Field(gt=-5, lt=50, decimal_places=6)] | None = None
+    limit_yield: Yield | None = None
     stop_price: Amount | None = None
     time_in_force: TimeInForce = TimeInForce.GTC
 
@@ -134,6 +135,31 @@ class OrderRequest(BaseModel):
         if self.type is OrderType.STOP and self.time_in_force is not TimeInForce.GTC:
             raise ValueError("Stop orders must be GTC")
         return self
+
+
+class AmendRequest(BaseModel):
+    """New terms for a working order. Anything left out stays as it is."""
+
+    quantity: Amount | None = None  # the new total, including what has filled
+    limit_price: Amount | None = None
+    limit_yield: Yield | None = None
+    stop_price: Amount | None = None
+
+    @model_validator(mode="after")
+    def _one_limit(self) -> Self:
+        if self.limit_price is not None and self.limit_yield is not None:
+            raise ValueError("Give a limit price or a limit yield, not both")
+        return self
+
+
+@dataclass(frozen=True)
+class Terms:
+    """The parts of an order that can be amended."""
+
+    quantity: Decimal
+    limit_price: Decimal | None
+    limit_yield: Decimal | None
+    stop_price: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -163,6 +189,8 @@ class Order:
     reason: str | None = None
     created_at: datetime = field(default_factory=now)
     events: list[OrderEvent] = field(default_factory=list)
+    # New terms sent to the venue but not yet confirmed.
+    amendment: Terms | None = None
 
     @property
     def remaining(self) -> Decimal:
@@ -175,6 +203,8 @@ class ReportKind(StrEnum):
     FILL = "FILL"
     CANCELED = "CANCELED"
     CANCEL_REJECTED = "CANCEL_REJECTED"
+    AMENDED = "AMENDED"
+    AMEND_REJECTED = "AMEND_REJECTED"
     REJECTED = "REJECTED"
 
 

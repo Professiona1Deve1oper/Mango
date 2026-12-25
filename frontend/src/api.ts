@@ -67,6 +67,7 @@ export interface Order {
     | "REJECTED";
   filled_quantity: Decimal;
   average_price: Decimal | null;
+  triggered: boolean;
   reason: string | null;
   created_at: string;
   events: { ts: string; status: string; text: string }[];

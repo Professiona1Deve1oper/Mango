@@ -71,6 +71,18 @@ class SimulatedVenue:
         else:
             self._send(ReportKind.CANCEL_REJECTED, order.id, reason="Order is not working")
 
+    def amend(self, order: Order) -> None:
+        resting, terms = self._resting.get(order.id), order.amendment
+        if resting is None or terms.quantity <= order.filled_quantity:
+            self._send(ReportKind.AMEND_REJECTED, order.id, reason="Too late to amend")
+            return
+        resting.remaining = terms.quantity - order.filled_quantity
+        resting.limit = terms.limit_price
+        if resting.stop is not None:
+            resting.stop = terms.stop_price
+        self._send(ReportKind.AMENDED, order.id)
+        self._match(resting)
+
     def restore(self, order: Order) -> None:
         # Nothing traded while the server was down, as this venue was down too.
         resting = _Resting(
@@ -82,6 +94,8 @@ class SimulatedVenue:
             self._drop(resting, "Cancelled by user")
         elif order.status is OrderStatus.PENDING_NEW:
             self._send(ReportKind.ACCEPTED, order.id)
+        if order.amendment and order.id in self._resting:
+            self.amend(order)
 
     def on_quote(self, quote: Quote) -> None:
         self._quotes[quote.symbol] = quote

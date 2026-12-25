@@ -82,5 +82,4 @@ Conventions worth knowing:
 - There is no login, so the server only listens on your own machine.
 - US holidays are skipped, but trading hours and early closes are not modelled.
 - Margin is not modelled, and every future settles in cash at its last price.
-- Orders can be cancelled but not amended.
 - Options use Black-Scholes with European exercise and no dividends.
