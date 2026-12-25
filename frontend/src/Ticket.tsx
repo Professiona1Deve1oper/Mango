@@ -17,6 +17,7 @@ import {
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { isTyping } from "./Search";
+import { useMargin } from "./useMargin";
 
 const DEFAULT_QUANTITY: Record<AssetClass, string> = {
   EQUITY: "100",
@@ -94,8 +95,13 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const canProtect = strategy === "NONE" && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
+  // What else is held can lower it for options, so the server works that out.
+  const optionMargin = useMargin(
+    i.asset_class === "OPTION" && Number(quantity) > 0 ? [{ symbol: i.symbol, side, quantity }] : [],
+    held,
+  );
   const marginFor = (n: number) => Math.abs(n) * Number((n > 0 ? row.margin_long : row.margin_short) ?? 0);
-  const margin = marginFor(held + Number(quantity) * (side === "BUY" ? 1 : -1)) - marginFor(held);
+  const margin = optionMargin ?? marginFor(held + Number(quantity) * (side === "BUY" ? 1 : -1)) - marginFor(held);
   const value = Number(quantity) * Number(row.analytics?.exposure ?? 0);
 
   function prefill(nextType: OrderType, nextByYield: boolean) {

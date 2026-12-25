@@ -492,14 +492,15 @@ class Engine:
         return risk.check(
             order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
             self.instruments, risk.largest(before), risk.largest(after),
-        ) or self._check_margin(before, after)  # fmt: skip
+        ) or self._check_margin(order, before, after)  # fmt: skip
 
     def _check_margin(
-        self, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
+        self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
-        used = sum((self._initial_margin(s, r) for s, r in before.items()), ZERO)
-        needed = sum((self._initial_margin(s, r) for s, r in after.items()), ZERO)
-        if needed <= used:
+        used = sum(self._initial_margins(before).values(), ZERO)
+        needed = sum(self._initial_margins(after).values(), ZERO)
+        buys_back = order.side is Side.BUY and after[order.symbol].most <= 0
+        if needed <= used or buys_back:
             return None  # closing is always allowed, however little is left
         equity = self.funds().equity
         if needed <= equity:
@@ -509,9 +510,30 @@ class Engine:
             f"but only ${max(equity - used, ZERO):,.0f} is available"
         )
 
-    def _initial_margin(self, symbol: str, reach: risk.Reach) -> Decimal:
-        return max(
-            self._margin(symbol, reach.least).initial, self._margin(symbol, reach.most).initial
+    def _initial_margins(self, reach: Mapping[str, risk.Reach]) -> dict[str, Decimal]:
+        """For each position, the most it could need if its open orders filled."""
+        saved = self._margin_relief(reach)
+        return {
+            s: max(
+                self._margin(s, r.least).initial - saved.get(s, ZERO),
+                self._margin(s, max(r.most, ZERO)).initial,  # if short, `least` needs more
+            )
+            for s, r in reach.items()
+        }
+
+    def _margin_relief(self, reach: Mapping[str, risk.Reach]) -> dict[str, Decimal]:
+        return margin.relief(reach, self.instruments, self.quotes, self.analytics)
+
+    def margin_change(self, trades: Iterable[tuple[str, Decimal]]) -> Decimal:
+        """How much more initial margin is needed once these have been traded, each a
+        symbol and a signed quantity."""
+        before = self._reach()
+        after = dict(before)
+        for symbol, quantity in trades:
+            r = after.get(symbol, risk.Reach(ZERO, ZERO))
+            after[symbol] = risk.Reach(r.least + quantity, r.most + quantity)
+        return sum(self._initial_margins(after).values(), ZERO) - sum(
+            self._initial_margins(before).values(), ZERO
         )
 
     def _margin(self, symbol: str, quantity: Decimal) -> margin.Requirement:
@@ -630,6 +652,9 @@ class Engine:
             so_far = by_asset.get(asset, margin.ProductFunds())
             by_asset[asset] = so_far + margin.ProductFunds(**amounts)
 
+        saved = self._margin_relief(
+            {s: risk.Reach(p.quantity, p.quantity) for s, p in self.positions.items()}
+        )
         for symbol, p in self.positions.items():
             fx = an.usd_rate(p.instrument.currency, self.quotes)
             mark = self.quotes[symbol].mid if p.quantity else None
@@ -637,10 +662,10 @@ class Engine:
                 symbol,
                 cash=p.cash(mark) * fx,
                 value=p.value(mark) * fx,
-                maintenance=self._margin(symbol, p.quantity).maintenance,
+                maintenance=self._margin(symbol, p.quantity).maintenance - saved.get(symbol, ZERO),
             )
-        for symbol, reach in self._reach().items():
-            add(symbol, initial=self._initial_margin(symbol, reach))
+        for symbol, initial in self._initial_margins(self._reach()).items():
+            add(symbol, initial=initial)
         due = self._interest_due(dates.add_trading_days(self.date, 1))
         return margin.funds(
             self._paid_in(), self._interest_so_far(), due.amount if due else ZERO, by_asset

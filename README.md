@@ -170,11 +170,12 @@ Conventions worth knowing:
 ## Current limits
 
 - The two sides of an option spread are separate orders, so one can fill without the other.
-  Margin does not count a bought option as cover for a sold one.
+  Until the bought side has filled, the sold side needs margin as if it stood alone.
 - There is no login. The server only listens on your own machine, and refuses requests
   from other websites.
 - US holidays are skipped, but trading hours and early closes are not modelled.
-- Margin uses typical rates, not those of a particular broker, and hedges do not lower it.
+- Margin uses typical rates, not those of a particular broker. Bought options and shares lower
+  it for the options they cover, but other hedges do not.
   In a margin call, Mango blocks new positions but does not close any for you.
 - Interest rates on cash are fixed. They do not follow the simulated market, and there is no
   fee for borrowing shares to sell short.

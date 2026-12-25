@@ -1,6 +1,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { type Instrument, type MarketRow, type Order, post } from "./api";
 import { money, number } from "./format";
+import { useMargin } from "./useMargin";
 import { type Kind, KINDS, legsOf, payoff } from "./payoff";
 
 interface Props {
@@ -40,6 +41,12 @@ export function Spread({ options, strikes, spot }: Props) {
   const priced = legs.every((l) => l.option);
   const cost = legs.reduce(
     (sum, l) => sum + (l.option ? l.side * Number(l.option.row.quote[l.side > 0 ? "ask" : "bid"]) : 0), 0,
+  );
+  const margin = useMargin(
+    priced && Number(size) > 0
+      ? legs.map((l) => ({ symbol: l.option!.i.symbol, side: l.side > 0 ? "BUY" : "SELL", quantity: size }))
+      : [],
+    result,
   );
   const { best, worst, breakEvens } = payoff(legs, cost);
   const count = Number(size);
@@ -113,6 +120,9 @@ export function Spread({ options, strikes, spot }: Props) {
           <div><dt>Most you can make</dt><dd>{limit(best)}</dd></div>
           <div><dt>Most you can lose</dt><dd>{limit(worst)}</dd></div>
           <div><dt>Breaks even at</dt><dd>{breakEvens.map((b) => number(b, 2)).join(" and ") || "No price"}</dd></div>
+          {margin !== undefined && (
+            <div><dt>{margin < 0 ? "Margin released" : "Margin needed"}</dt><dd>{money(Math.abs(margin))}</dd></div>
+          )}
         </dl>
       ) : <span className="muted">No price for one side</span>}
       <p className={result && !result.ok ? "loss" : "muted"} role="status">

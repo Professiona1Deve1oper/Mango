@@ -299,7 +299,10 @@ class AlgoManager:
         for order in self._engine.open_orders():
             self._engine.cancel(order.id, "All positions are being closed")
         left = []
-        for symbol, position in list(self._engine.positions.items()):
+        # What was sold first, as its cover can only go once it has.
+        for symbol, position in sorted(
+            self._engine.positions.items(), key=lambda item: item[1].quantity > 0
+        ):
             if not position.quantity:
                 continue
             is_repo = position.instrument.asset_class is AssetClass.REPO

@@ -43,6 +43,7 @@ from .domain import (
     OrderRequest,
     Quote,
     Settlement,
+    Side,
     Transfer,
 )
 from .engine import (
@@ -136,6 +137,12 @@ class Snapshot:
 
 
 Basket = Annotated[list[OrderRequest], Field(min_length=1, max_length=500)]
+
+
+class Trade(BaseModel):
+    symbol: str
+    side: Side
+    quantity: Annotated[Decimal, Field(gt=0, max_digits=14)]
 
 
 class AcceptQuote(BaseModel):
@@ -527,6 +534,13 @@ def create_app(
             raise HTTPException(409, "That client_order_id was used for a different order") from None
         await publish()
         return order
+
+    @app.post("/api/margin-change")
+    async def margin_change(trades: list[Trade]) -> Decimal:
+        """How much more margin is tied up once these have filled. Negative if less."""
+        if not all(t.symbol in engine.analytics for t in trades):
+            raise HTTPException(409, "No price for this yet")
+        return engine.margin_change([(t.symbol, t.side.sign * t.quantity) for t in trades])
 
     @app.post("/api/basket/check")
     async def check_basket(requests: Basket) -> list[str | None]:

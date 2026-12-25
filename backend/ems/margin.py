@@ -2,8 +2,8 @@
 
 Initial margin is needed to open a position, and maintenance margin to keep it.
 The rates are close to common US ones, but simplified: a real broker or exchange
-sets its own and changes them often. Each position stands alone, so a hedge does
-not lower the total.
+sets its own and changes them often. Each position stands alone, except that a sold
+option needs less when something held limits its loss (see `relief`).
 """
 
 from collections.abc import Mapping
@@ -14,6 +14,7 @@ from . import dates
 from .analytics import Analytics
 from .domain import ZERO, AssetClass, Instrument, Quote
 from .interest import BORROW_PCT, EARN_PCT
+from .risk import Reach
 
 
 def _pct(value: str) -> Decimal:
@@ -93,6 +94,62 @@ def requirement(
     value = size * analytics[i.symbol].exposure
     initial, maintenance = _rates(i, quantity > 0)
     return Requirement(value * initial, value * maintenance)
+
+
+def relief(
+    reach: Mapping[str, Reach],
+    instruments: Mapping[str, Instrument],
+    quotes: Mapping[str, Quote],
+    analytics: Mapping[str, Analytics],
+) -> dict[str, Decimal]:
+    """How much less each sold option needs because of what covers it, in USD.
+
+    Stock covers it completely: bought for a call, sold short for a put. A bought
+    option of the same kind that lasts at least as long limits the loss to the gap
+    between the strikes. Cover only counts if no working order could take it away.
+    """
+    short: dict[str, Decimal] = {}
+    cover: dict[str, Decimal] = {}
+    for symbol, r in reach.items():
+        i = instruments[symbol]
+        if i.asset_class is AssetClass.OPTION and r.least < 0:
+            short[symbol] = -r.least
+        elif i.asset_class in (AssetClass.OPTION, AssetClass.EQUITY) and r.least > 0:
+            cover[symbol] = r.least
+        elif i.asset_class is AssetClass.EQUITY and r.most < 0:
+            cover[symbol] = r.most
+    pairs = []
+    for s in short:
+        option = instruments[s]
+        alone = requirement(option, Decimal(-1), quotes, analytics).initial
+        for c in cover:
+            gap = _gap(option, instruments[c], cover[c])
+            if gap is not None:
+                # Buying it back is already taken off equity, at what it costs now.
+                needed = max(gap - quotes[s].mid, ZERO) * option.multiplier
+                if needed < alone:
+                    pairs.append((alone - needed, s, c))
+    saved: dict[str, Decimal] = {}
+    for saving, s, c in sorted(pairs, reverse=True):
+        each = instruments[s].multiplier / instruments[c].multiplier  # 100 shares, or 1 option
+        contracts = min(short[s], abs(cover[c]) // each)
+        if contracts:
+            short[s] -= contracts
+            cover[c] -= contracts * each * (1 if cover[c] > 0 else -1)
+            saved[s] = saved.get(s, ZERO) + saving * contracts
+    return saved
+
+
+def _gap(sold: Instrument, held: Instrument, quantity: Decimal) -> Decimal | None:
+    """The most a sold option can lose per share beyond what `held` makes, or None
+    if that does not cover it."""
+    is_call = sold.right == "C"
+    if held.asset_class is AssetClass.EQUITY:
+        covers = held.symbol == sold.underlying and (quantity > 0) == is_call
+        return ZERO if covers else None
+    if (held.underlying, held.right) != (sold.underlying, sold.right) or held.expiry < sold.expiry:
+        return None
+    return max(held.strike - sold.strike if is_call else sold.strike - held.strike, ZERO)
 
 
 @dataclass(frozen=True)
