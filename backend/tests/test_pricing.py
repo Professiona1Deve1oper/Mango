@@ -4,7 +4,7 @@ import pytest
 
 from ems import dates, pricing
 from ems.domain import AssetClass
-from ems.instruments import build_catalog
+from ems.instruments import START_PRICES, build_catalog
 
 
 def test_bond_price_matches_published_example():
@@ -66,8 +66,23 @@ def test_month_arithmetic():
     assert dates.third_friday(2027, 1) == date(2027, 1, 15)
 
 
+@pytest.mark.parametrize("vol", [0.02, 0.2, 2.5])
+@pytest.mark.parametrize("strike", [60, 100, 140])
+@pytest.mark.parametrize("years", [0.5 / 365, 0.1, 2])
+def test_implied_vol_gives_the_price_back(vol, strike, years):
+    terms = ("C", 100, strike, years, 0.036)
+    price = pricing.option_value(*terms, vol).price
+    found = pricing.implied_vol(*terms, price)
+    assert pricing.option_value(*terms, found).price == pytest.approx(price, abs=1e-7)
+
+
+def test_implied_vol_out_of_range():
+    assert pricing.implied_vol("C", 100, 50, 0.1, 0.036, 1) == 0.01  # below its intrinsic value
+    assert pricing.implied_vol("C", 100, 100, 0.1, 0.036, 99) == 5
+
+
 def test_option_strikes_follow_the_market():
-    catalogue = build_catalog(date(2026, 12, 24), {"AAPL": 311.0, "SPY": 480.0})
+    catalogue = build_catalog(date(2026, 12, 24), START_PRICES | {"AAPL": 311.0, "SPY": 480.0})
     options = [i for i in catalogue.values() if i.underlying == "AAPL"]
     assert sorted({i.strike for i in options}) == [300, 305, 310, 315, 320]
     assert {i.expiry for i in options} == {date(2027, 1, 15), date(2027, 2, 19)}

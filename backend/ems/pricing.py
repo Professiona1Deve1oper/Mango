@@ -8,25 +8,45 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 
 from .dates import add_months
 
 
+PRECISION = 1e-10
+
+
 def _solve(f: Callable[[float], float], target: float, low: float, high: float) -> float:
-    """Bisection for a monotonic f. Returns the nearer bound if out of range."""
-    rising = f(high) > f(low)
-    for _ in range(60):
-        middle = (low + high) / 2
-        if (f(middle) < target) == rising:
-            low = middle
-        else:
-            high = middle
+    """Where a monotonic f reaches the target, or the nearer bound if it does not.
+
+    Each round tries where a straight line between the ends would cross, then
+    halves what is left, so it is quick on smooth curves and safe on others.
+    """
+    at_low, at_high = f(low) - target, f(high) - target
+    if at_low * at_high >= 0:
+        return low if abs(at_low) <= abs(at_high) else high
+    while high - low > PRECISION:
+        crossing = low - at_low * (high - low) / (at_high - at_low)
+        # Just to each side of it, as that usually brings both ends close.
+        nudge = max((high - low) * 1e-3, PRECISION / 2)
+        for x in (crossing - nudge, crossing + nudge, None):
+            x = (low + high) / 2 if x is None else x
+            if not low < x < high:
+                continue
+            at_x = f(x) - target
+            if at_x == 0:
+                return x
+            if (at_x < 0) == (at_low < 0):
+                low, at_low = x, at_x
+            else:
+                high, at_high = x, at_x
     return (low + high) / 2
 
 
 # --- Bonds: semi-annual coupons, actual/actual, quoted per 100 face ---
 
 
+@lru_cache(maxsize=1024)
 def _coupon_schedule(maturity: date, settle: date) -> tuple[int, float]:
     """Coupons left, and the fraction of the current period still to run."""
     if settle >= maturity:
