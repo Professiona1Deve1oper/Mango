@@ -9,7 +9,12 @@ const FIELDS: [keyof AssetLimits, string][] = [
   ["collar_pct", "max % through market"],
 ];
 
-export function Risk({ limits, usage }: { limits: RiskLimits; usage: Usage }) {
+export function Risk({ limits, usage, today }: {
+  limits: RiskLimits;
+  usage: Usage;
+  /** Today's result so far. */
+  today: number;
+}) {
   const [draft, setDraft] = useState<RiskLimits>();
   const [error, setError] = useState<string>();
 
@@ -32,6 +37,7 @@ export function Risk({ limits, usage }: { limits: RiskLimits; usage: Usage }) {
   const totals = [
     { key: "max_gross_usd", label: "Gross exposure, without repo", used: usage.gross_usd },
     { key: "max_gross_dv01", label: "Gross DV01", used: usage.gross_dv01 },
+    { key: "max_daily_loss_usd", label: "Loss today", used: Math.max(-today, 0) },
   ] as const;
 
   return (
@@ -87,6 +93,7 @@ export function Risk({ limits, usage }: { limits: RiskLimits; usage: Usage }) {
       </table>
       <p className="note">
         Working orders count as if they had filled. New limits apply to new orders only.
+        Once a day's loss reaches its limit, only orders that close positions go through until the next trading day.
       </p>
       <div className="buttons">
         {draft ? (

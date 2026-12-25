@@ -170,6 +170,7 @@ export interface RiskLimits {
   by_asset: Record<AssetClass, AssetLimits>;
   max_gross_usd: Decimal;
   max_gross_dv01: Decimal;
+  max_daily_loss_usd: Decimal;
   max_quote_age_seconds: number;
 }
 
@@ -327,6 +328,8 @@ export interface Snapshot {
   trade_stats: TradeStats;
   days: Day[];
   kill_switch: boolean;
+  /** Today's loss reached its limit, so only closing is allowed. */
+  loss_stopped: boolean;
   trade_date: string;
   /** Changes whenever the instruments do. */
   listing: number;

@@ -52,6 +52,8 @@ class RiskLimits:
     max_gross_usd: Limit = Decimal(100_000_000)
     # Sum of absolute DV01s, repo included.
     max_gross_dv01: Limit = Decimal(75_000)
+    # Once a day's loss reaches this, only orders that close positions go through.
+    max_daily_loss_usd: Annotated[Decimal, Field(gt=0, max_digits=20)] = Decimal(500_000)
     max_quote_age_seconds: Annotated[float, Field(gt=0, le=3600)] = 10
 
 
@@ -71,6 +73,13 @@ class Reach:
 
     least: Decimal
     most: Decimal
+
+
+def opens(side: Side, before: Reach, after: Reach) -> bool:
+    """Whether an order on this side could add to a position, or start one."""
+    if side is Side.BUY:
+        return after.most > max(before.most, 0)
+    return after.least < min(before.least, 0)
 
 
 def largest(reach: Mapping[str, Reach]) -> dict[str, Decimal]:

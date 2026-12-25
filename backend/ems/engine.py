@@ -47,6 +47,7 @@ log = logging.getLogger(__name__)
 
 NO_STOPS = (AssetClass.BOND, AssetClass.REPO)
 STARTING_CASH = Decimal(10_000_000)
+LOSS_REASON = "Today's loss reached its limit"
 
 
 class UnknownOrder(Exception):
@@ -128,6 +129,8 @@ class Engine:
         # The day positions were last rolled to.
         self.date = date.fromisoformat(saved_date) if saved_date else dates.trade_date()
         self.kill_switch = self.store.get("kill_switch") == "on"
+        # Whether today's loss has reached its limit.
+        self.loss_stopped = self.store.get("loss_stopped") == self.date.isoformat()
         self._venues = venues
         self._requests: dict[str, tuple[OrderRequest, Order]] = {}
         self._executions: set[tuple[str, str]] = set()
@@ -432,8 +435,27 @@ class Engine:
 
     def set_limits(self, limits: risk.RiskLimits) -> None:
         """Applies to new orders. Orders already working are left alone."""
+        if limits.max_daily_loss_usd != self.limits.max_daily_loss_usd:
+            self._set_loss_stopped(False)  # until the loss is next compared with it
         self.store.put("risk_limits", risk.limits_json.dump_json(limits).decode())
         self.limits = limits
+
+    def stop_for_loss(self) -> None:
+        """Allow only orders that close positions for the rest of the day."""
+        self._set_loss_stopped(True)
+        for order in self.open_orders():
+            left = order.quantity - order.filled_quantity
+            if not order.algo_id and self.is_opening(order.symbol, order.side, left):
+                self.cancel(order.id, LOSS_REASON)
+
+    def _set_loss_stopped(self, stopped: bool) -> None:
+        self.loss_stopped = stopped
+        self.store.put("loss_stopped", self.date.isoformat() if stopped else "")
+
+    def is_opening(self, symbol: str, side: Side, quantity: Decimal) -> bool:
+        """Whether trading this much would do more than close what is held now."""
+        position = self.positions.get(symbol)
+        return not position or quantity > -position.quantity * side.sign
 
     def risk_usage(self) -> risk.Usage:
         return risk.usage(risk.largest(self._reach()), self.analytics, self.instruments)
@@ -462,6 +484,11 @@ class Engine:
     def _check_risk(
         self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
+        nothing = risk.Reach(ZERO, ZERO)
+        if self.loss_stopped and risk.opens(
+            order.side, before.get(order.symbol, nothing), after[order.symbol]
+        ):
+            return f"{LOSS_REASON}. Only orders that close positions go through"
         return risk.check(
             order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
             self.instruments, risk.largest(before), risk.largest(after),
@@ -644,6 +671,8 @@ class Engine:
                         self._post(entry)
             if today > self.date and (earned := self._interest_due(today)):
                 self._post(earned)
+            if today > self.date:
+                self.loss_stopped = False
             self.date = today
             self._new_settings["trade_date"] = today.isoformat()
 

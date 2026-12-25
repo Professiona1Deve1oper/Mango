@@ -129,6 +129,7 @@ class Snapshot:
     trade_stats: TradeStats
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
+    loss_stopped: bool  # today's loss reached its limit
     trade_date: date
     listing: int  # instruments change when this does
     broker: BrokerStatus | None  # None when everything is simulated
@@ -308,6 +309,7 @@ class Simulation:
             for symbol in self.history.keys() - self.engine.quotes.keys():
                 del self.history[symbol]
         self._update_quotes()
+        self.check_loss()
         self.algos.tick()
         self.alerts.tick(self.engine.quotes)
         self.rfqs.tick()
@@ -382,6 +384,18 @@ class Simulation:
         # The oldest was only loaded to measure the next one against.
         return days[::-1][:DAYS_SHOWN]
 
+    def check_loss(self) -> None:
+        """Stop opening positions once the day's loss reaches its limit."""
+        e = self.engine
+        if e.loss_stopped:
+            return
+        so_far = e.account(e.position_views()).net_pnl
+        before = self._closed_days[-1][1].net_pnl if self._closed_days else 0
+        if before - so_far >= e.limits.max_daily_loss_usd:
+            log.warning("Today's loss reached the limit")
+            e.stop_for_loss()
+            self.algos.stop_for_loss()
+
     def save_market(self) -> None:
         account = self.engine.account(self.engine.position_views())
         self.store.save_day(self.engine.date.isoformat(), account_json.dump_json(account).decode())
@@ -424,6 +438,7 @@ class Simulation:
             trade_stats=trade_stats(closed),
             days=self._days(account),
             kill_switch=e.kill_switch,
+            loss_stopped=e.loss_stopped,
             trade_date=e.date,
             listing=self.listing,
             broker=self.broker.status() if self.broker else None,
@@ -644,6 +659,7 @@ def create_app(
     @app.put("/api/risk-limits", status_code=204)
     async def risk_limits(limits: RiskLimits) -> None:
         engine.set_limits(limits)
+        simulation.check_loss()
         await publish()
 
     @app.post("/api/stress")

@@ -93,6 +93,13 @@ export function App() {
         </p>
       )}
       {stopped && <p className="banner" role="alert">Trading is stopped. Working orders, algorithms and position stops were cancelled, and new orders are blocked.</p>}
+      {snapshot.loss_stopped && (
+        <p className="banner" role="alert">
+          Today's loss reached the {money(snapshot.limits.max_daily_loss_usd)} limit. Until the next trading day, only
+          orders that close positions go through. Targets and stops still work. To carry on trading, raise
+          the limit under Risk limits.
+        </p>
+      )}
       {funds.margin_call && (
         <p className="banner" role="alert">
           Margin call: equity is {money(funds.equity)}, but these positions need {money(funds.maintenance)}.

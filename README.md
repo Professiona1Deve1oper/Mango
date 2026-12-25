@@ -35,7 +35,8 @@ simulated money.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
   interest, and borrowing from the broker costs it.
-- **Risk:** limits checked before every order, stress tests, and suggested futures trades to
+- **Risk:** limits checked before every order, a daily loss limit that then only lets you close
+  positions, stress tests, and suggested futures trades to
   hedge the book's stock delta and DV01.
 - **Results:** P&L by position, product and day, a chart of the total, statistics on closed
   trades such as the share that won, and CSV downloads.

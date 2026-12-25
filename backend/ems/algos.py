@@ -29,7 +29,7 @@ from .domain import (
     TimeInForce,
     now,
 )
-from .engine import DuplicateOrder, Engine
+from .engine import LOSS_REASON, DuplicateOrder, Engine
 
 log = logging.getLogger(__name__)
 
@@ -279,6 +279,15 @@ class AlgoManager:
 
     def cancel_all(self) -> None:
         self._finish_all(AlgoStatus.CANCELED, "Cancelled by user")
+
+    def stop_for_loss(self) -> None:
+        """Stop those that are opening positions, now that only closing is allowed."""
+        for algo in self._running():
+            r = algo.request
+            if r.strategy in CLOSING:
+                continue
+            if self._engine.is_opening(r.symbol, r.side, r.quantity - self._filled(algo)):
+                self._finish(algo, AlgoStatus.STOPPED, LOSS_REASON)
 
     def close_all(self) -> list[str]:
         """Cancel everything working and close every position. Returns what is left
