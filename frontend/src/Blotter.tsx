@@ -6,6 +6,7 @@ import {
   type Fill,
   type Instrument,
   type Order,
+  type Side,
   type Position,
   post,
   type Settlement,
@@ -33,10 +34,11 @@ interface Props {
   instruments: Map<string, Instrument>;
   snapshot: Snapshot;
   onClose: (position: Position) => void;
+  onTicket: (symbol: string, side: Side, quantity: string) => void;
   onError: (message: string) => void;
 }
 
-export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
+export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: Props) {
   const [tab, setTab] = useState<Tab>("positions");
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
   const running = snapshot.algos.filter((a) => a.algo.status === "RUNNING").length;
@@ -78,6 +80,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
         )}
       </nav>
       <div className="scroll">
+        {tab === "positions" && <Hedges snapshot={snapshot} instruments={instruments} onTicket={onTicket} />}
         {tab === "positions" && (
           <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
         )}
@@ -97,6 +100,42 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
     </section>
+  );
+}
+
+/** Tickets for the futures trade that best offsets the book's stock delta or DV01. */
+function Hedges({ snapshot, instruments, onTicket }: Pick<Props, "snapshot" | "instruments" | "onTicket">) {
+  const { account, market } = snapshot;
+  const hedges = (
+    [
+      ["stock delta", "ES", account.stock_delta, "stock_delta"],
+      ["DV01", "ZN", account.net_dv01, "dv01"],
+    ] as const
+  ).flatMap(([label, root, total, field]) => {
+    const future = market.find((r) => {
+      const i = instruments.get(r.quote.symbol);
+      return r.listed && i?.asset_class === "FUTURE" && i.symbol.startsWith(root);
+    });
+    const each = Number(future?.analytics?.[field] ?? 0);
+    const contracts = each ? Math.round(-Number(total) / each) : 0;
+    return future && contracts ? [{ label, symbol: future.quote.symbol, contracts }] : [];
+  });
+  if (!hedges.length) return null;
+  return (
+    <div className="hedges">
+      {hedges.map(({ label, symbol, contracts }) => {
+        const side = contracts > 0 ? "BUY" : "SELL";
+        const size = String(Math.abs(contracts));
+        return (
+          <span key={label}>
+            <span className="muted">Hedge {label}</span>{" "}
+            <button className="action" onClick={() => onTicket(symbol, side, size)}>
+              {side === "BUY" ? "Buy" : "Sell"} {quantity(size)} {symbol}…
+            </button>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 

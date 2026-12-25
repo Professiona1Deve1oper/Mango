@@ -93,6 +93,10 @@ export function App() {
           initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
+          onTicket={(symbol, side, size) => {
+            setTab(instruments.get(symbol)!.asset_class);
+            choose(symbol, side, size);
+          }}
           onClose={(p) => {
             const i = instruments.get(p.symbol)!;
             setTab(i.asset_class);

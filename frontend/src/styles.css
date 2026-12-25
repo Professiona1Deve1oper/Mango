@@ -176,3 +176,4 @@ progress::-moz-progress-bar { background: var(--text); }
 .search li { padding: 6px 8px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search li[role="option"] { cursor: pointer; }
 .search li[aria-selected="true"], .search li[role="option"]:hover { background: #33383f; }
+.hedges { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 8px 16px; }

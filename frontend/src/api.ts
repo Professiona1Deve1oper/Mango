@@ -37,6 +37,7 @@ export interface MarketRow {
   listed: boolean;
   analytics: {
     exposure: Decimal;
+    stock_delta: Decimal;
     dv01: Decimal;
     yield_pct: number | null;
     implied_vol: number | null;
