@@ -16,6 +16,21 @@ orders are sent, and no accounts or API keys are needed.
 | Yields | Live Treasury yield curve, and 10-year yield futures |
 | Forex | Spot pairs, with P&L converted to USD |
 
+## What it does
+
+- **Orders:** market, limit and stop orders, which can be amended or cancelled while working.
+- **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send.
+  `b` and `s` switch between buy and sell.
+- **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
+  before you send.
+- **Execution:** spread an order over time (TWAP), hide its full size (iceberg), or ask
+  dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
+  price when it was entered.
+- **Protection:** profit targets, stops and trailing stops on positions, and price alerts.
+- **Risk:** limits checked before every order, stress tests, and suggested futures trades to
+  hedge the book's stock delta and DV01.
+- **Results:** P&L by position, product and day, and CSV downloads.
+
 ## Run it
 
 Needs Python 3.12+ and Node 22+.
@@ -56,10 +71,6 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
 
 - `engine.py` owns the order lifecycle. Venues report back to it, and it copes with
   duplicate fills and with fills that cross a cancel.
-- Press `/` to find an instrument, then type a quantity and press Enter to send. `b` and `s`
-  switch the ticket between buy and sell.
-- The Basket tab takes many orders at once, typed or pasted from a spreadsheet, and checks
-  them all before you send.
 - `algos.py` works large orders in pieces: TWAP spreads an order evenly over a period,
   and an iceberg shows only part of its size at a time. A restart stops them, rather
   than have them rush to catch up. An exit closes a position at a target, a stop or a
@@ -69,7 +80,10 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ── venues/ ─
   seconds, and the trade still goes through the risk checks.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,
   how far a limit is through the market, and stale prices. Limits are changed
-  on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading" cancels everything and blocks new orders.
+  on the Risk limits tab; the starting values are in `RiskLimits`. "Stop all trading"
+  cancels everything and blocks new orders.
+- `alerts.py` watches prices. An alert goes off once, on the server, so one that went off
+  while the page was closed is shown when it is next opened.
 - `stress.py` reprices every position under market shocks, such as a stock sell-off or a
   rise in yields.
 - `instruments.py` lists what can be traded. Expiries and maturities are worked out
@@ -87,8 +101,7 @@ Conventions worth knowing:
 - Bond prices exclude accrued interest. Bond and repo interest is shown on its own, and
   counts towards P&L day by day.
 - Stock delta is how much stock a position behaves like: buying 50 shares hedges an option
-  with a delta of −0.50 on 100 shares. The Positions tab suggests the S&P and Treasury
-  futures trades that best offset the book's stock delta and DV01, to the nearest contract.
+  with a delta of −0.50 on 100 shares.
 - An order's cost compares its fills with the mid price when it was entered. An
   algorithm's cost is measured from when it started.
 - DV01 is the USD gain when yields fall by 0.01%.
