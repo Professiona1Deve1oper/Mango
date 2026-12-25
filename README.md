@@ -11,7 +11,7 @@ simulated money.
 | Product | What is specific to it |
 |---|---|
 | Stocks | Twelve large US stocks and ETFs, per-share fees |
-| Options | Chains by strike and expiry, priced from the underlying stock, with implied volatility and Greeks |
+| Options | Chains by strike and expiry, spreads, straddles and strangles with their break-evens, priced from the underlying stock, with implied volatility and Greeks |
 | Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
 | Bonds | US Treasuries, ordered by price or by yield, or by asking dealers for quotes, with accrued interest and DV01 |
 | Repo | Borrow or lend cash by rate and term, with interest, collateral and haircut |
@@ -168,6 +168,8 @@ Conventions worth knowing:
 
 ## Current limits
 
+- The two sides of an option spread are separate orders, so one can fill without the other.
+  Margin does not count a bought option as cover for a sold one.
 - There is no login. The server only listens on your own machine, and refuses requests
   from other websites.
 - US holidays are skipped, but trading hours and early closes are not modelled.

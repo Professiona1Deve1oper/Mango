@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Instrument, MarketRow, Side } from "./api";
 import { day, number, price } from "./format";
+import { Spread } from "./Spread";
 
 interface Listed {
   i: Instrument;
@@ -21,6 +22,7 @@ const COLUMNS = ["Vega", "Theta", "Delta", "Implied vol", "Bid", "Ask"];
 export function OptionChain({ options, listed, selected, onPick }: Props) {
   const current = options.find(({ i }) => i.symbol === selected)?.i;
   const [stock, setStock] = useState(current?.underlying ?? null);
+  const [spreading, setSpreading] = useState(false);
   const [expiry, setExpiry] = useState(current?.expiry ?? null);
   const stocks = [...new Set(options.map(({ i }) => i.underlying))];
   const shownStock = stocks.includes(stock) ? stock : stocks[0];
@@ -75,7 +77,9 @@ export function OptionChain({ options, listed, selected, onPick }: Props) {
           ))}
         </div>
         <span className="muted">{underlying.i.symbol} is at {price(spot, underlying.i)}</span>
+        <button className="action" aria-expanded={spreading} onClick={() => setSpreading(!spreading)}>Trade a spread…</button>
       </div>
+      {spreading && <Spread key={`${shownStock} ${shownExpiry}`} options={shown} strikes={strikes} spot={spot} />}
       <table className="chain">
         <thead>
           <tr>

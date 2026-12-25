@@ -130,6 +130,18 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .action.danger { border-color: var(--loss); color: var(--loss); }
 .performance h3 { font-size: 14px; margin: 0; padding: 16px 16px 2px; }
 .performance .charts { margin-top: 12px; border-bottom: 1px solid var(--line); }
+.spread { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; }
+.spread label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.spread select, .spread input { background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }
+.spread input { width: 64px; }
+.spread .send { font-weight: 600; color: #0b1220; background: var(--buy); border-color: var(--buy); }
+.spread .send.sell { background: var(--sell); border-color: var(--sell); }
+.spread .send:disabled { opacity: 0.5; }
+.spread dl { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; width: 100%; }
+.spread dl div { display: flex; gap: 6px; }
+.spread dt { color: var(--muted); }
+.spread dd { margin: 0; font-variant-numeric: tabular-nums; }
+.spread p { margin: 0; width: 100%; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 progress { appearance: none; width: 90px; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); vertical-align: middle; margin-right: 6px; }
 progress::-webkit-progress-bar { background: var(--line); }
