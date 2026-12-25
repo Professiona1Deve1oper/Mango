@@ -77,7 +77,7 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
       </nav>
       <div className="scroll">
         {tab === "positions" && (
-          <Positions rows={positions} instruments={instruments} algos={snapshot.algos} onClose={onClose} />
+          <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
         )}
         {tab === "orders" && (
           <Orders rows={snapshot.orders} instruments={instruments}
@@ -97,10 +97,11 @@ export function Blotter({ instruments, snapshot, onClose, onError }: Props) {
   );
 }
 
-function Positions({ rows, instruments, algos, onClose }: {
+function Positions({ rows, instruments, algos, listed, onClose }: {
   rows: Position[];
   instruments: Map<string, Instrument>;
   algos: AlgoView[];
+  listed: Set<string>;
   onClose: Props["onClose"];
 }) {
   const [protecting, setProtecting] = useState<string>();
@@ -136,17 +137,22 @@ function Positions({ rows, instruments, algos, onClose }: {
               <td>{Number(p.stock_delta) ? money(p.stock_delta) : ""}</td>
               <td>{Number(p.dv01) ? money(p.dv01, 2) : ""}</td>
               <td>
-                {!flat && i.asset_class !== "REPO" && (
+                {!flat && (
                   <span className="actions">
                     {exit ? (
                       <span className="muted">{exitPlan(exit, i)}</span>
                     ) : (
-                      <button className="action" aria-expanded={protecting === p.symbol}
-                        onClick={() => setProtecting(protecting === p.symbol ? undefined : p.symbol)}>
-                        Protect…
-                      </button>
+                      i.asset_class !== "REPO" && (
+                        <button className="action" aria-expanded={protecting === p.symbol}
+                          onClick={() => setProtecting(protecting === p.symbol ? undefined : p.symbol)}>
+                          Protect…
+                        </button>
+                      )
                     )}
-                    <button className="action" onClick={() => onClose(p)}>Close…</button>
+                    {/* A repo can only be offset on the day it starts. */}
+                    {(i.asset_class !== "REPO" || listed.has(p.symbol)) && (
+                      <button className="action" onClick={() => onClose(p)}>Close…</button>
+                    )}
                   </span>
                 )}
               </td>
