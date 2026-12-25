@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Alerts } from "./Alerts";
 import { Basket } from "./Basket";
+import { Products } from "./Products";
 import { Risk } from "./Risk";
 import { Stress } from "./Stress";
 import { cost, day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
@@ -29,7 +30,7 @@ const STATUS: Record<Order["status"], string> = {
 };
 const EXPORTED: Tab[] = ["positions", "orders", "fills", "events"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
-type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts";
+type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "days" | "basket" | "alerts" | "products";
 
 interface Props {
   instruments: Map<string, Instrument>;
@@ -61,6 +62,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
     ["alerts", waiting ? `Alerts (${waiting})` : "Alerts"],
     ["risk", "Risk limits"],
     ["stress", "Stress tests"],
+    ["products", "By product"],
     ["days", "Daily P&L"],
   ];
   return (
@@ -100,6 +102,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "stress" && <Stress results={snapshot.stress} />}
         {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
         {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
+        {tab === "products" && <Products positions={snapshot.positions} instruments={instruments} />}
         {tab === "days" && <Days rows={snapshot.days} />}
         {tab === "events" && <Events rows={snapshot.settlements} instruments={instruments} />}
       </div>
