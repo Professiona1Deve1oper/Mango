@@ -18,6 +18,7 @@ export interface Instrument {
   quantity_unit: string;
   currency: string;
   expiry: string | null;
+  underlying: string | null;
   strike: Decimal | null;
   right: "C" | "P" | null;
   coupon: Decimal | null;

@@ -66,6 +66,14 @@ def test_month_arithmetic():
     assert dates.third_friday(2027, 1) == date(2027, 1, 15)
 
 
+def test_option_strikes_follow_the_market():
+    catalogue = build_catalog(date(2026, 12, 24), {"AAPL": 311.0, "SPY": 480.0})
+    options = [i for i in catalogue.values() if i.underlying == "AAPL"]
+    assert sorted({i.strike for i in options}) == [300, 305, 310, 315, 320]
+    assert {i.expiry for i in options} == {date(2027, 1, 15), date(2027, 2, 19)}
+    assert len(options) == 20
+
+
 def test_catalogue_is_live_on_every_day_of_the_year():
     for offset in range(366):
         today = date(2027, 1, 1) + timedelta(days=offset)

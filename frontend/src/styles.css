@@ -149,3 +149,10 @@ progress::-moz-progress-bar { background: var(--text); }
 .alerts input { width: 100px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
 .notices { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
 .notices > div { display: flex; justify-content: space-between; align-items: start; gap: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5); }
+.chains { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px 4px; }
+.chains [aria-pressed="true"] { background: var(--text); color: var(--page); border-color: var(--text); }
+.chain th, .chain td { padding: 4px 8px; }
+.chain .strike { text-align: center; }
+.chain .itm { background: #1e2126; }
+.chain .picked { background: #33383f; }
+.chain .quote { min-width: 60px; }

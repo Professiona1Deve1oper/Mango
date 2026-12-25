@@ -132,7 +132,10 @@ class Simulation:
 
     def __init__(self, seed: int | None = None, store: Store | None = None):
         self.store = store or Store()
-        self.listed = build_catalog(dates.trade_date())
+        self.market = SimulatedMarket(seed)
+        if saved := self.store.get("market"):
+            self.market.restore(saved)
+        self.listed = build_catalog(dates.trade_date(), self.market.prices)
         self.venues = {
             asset: SimulatedVenue(
                 f"SIM-{asset}", lambda qty, rate=COMMISSIONS.get(asset, Decimal(0)): qty * rate
@@ -142,9 +145,6 @@ class Simulation:
         self.engine = Engine(self.listed, self.venues, store=self.store)
         self.algos = AlgoManager(self.engine)
         self.alerts = AlertBook(self.store)
-        self.market = SimulatedMarket(seed)
-        if saved := self.store.get("market"):
-            self.market.restore(saved)
         # Mid prices for the chart, as (milliseconds, price). Not kept over a restart.
         self.history: defaultdict[str, deque[tuple[int, float]]] = defaultdict(
             lambda: deque(maxlen=CHART_POINTS)
@@ -163,7 +163,7 @@ class Simulation:
     def tick(self) -> None:
         if dates.trade_date() != self.engine.date:
             self._closed_days = self._load_closed_days()
-            self.listed = build_catalog(dates.trade_date())
+            self.listed = build_catalog(dates.trade_date(), self.market.prices)
             self.engine.roll(self.listed)
             for symbol in self.history.keys() - self.engine.quotes.keys():
                 del self.history[symbol]

@@ -6,6 +6,8 @@ outlive the day its instrument was listed. Contract terms follow the real produc
 list is a demonstration set, not reference data.
 """
 
+import itertools
+from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import Decimal as D
 
@@ -33,7 +35,9 @@ START_PRICES = {
     "USD/JPY": 150.0,
 }
 START_YIELDS = {2: 3.50, 5: 3.65, 10: 4.05, 30: 4.65}
-OPTION_STRIKES = {"AAPL": (220, 230, 240), "SPY": (590, 600, 610)}
+OPTION_STRIKE_STEP = {"AAPL": 5, "SPY": 10}
+STRIKES_EACH_SIDE = 2
+OPTION_EXPIRIES = 2
 
 
 def _code(root: str, year: int, month: int) -> str:
@@ -60,7 +64,10 @@ def _front(today: date, root: str, months: str, last_trade, min_days: int = 5):
     raise AssertionError("no contract in the next 15 months")
 
 
-def build_catalog(today: date) -> dict[str, Instrument]:
+def build_catalog(
+    today: date, prices: Mapping[str, float] = START_PRICES
+) -> dict[str, Instrument]:
+    """What can be traded today. Option strikes are centred on `prices`."""
     items: list[Instrument] = []
 
     for symbol, name in (("AAPL", "Apple"), ("MSFT", "Microsoft"), ("SPY", "S&P 500 ETF")):
@@ -68,11 +75,12 @@ def build_catalog(today: date) -> dict[str, Instrument]:
             Instrument(symbol, name, AssetClass.EQUITY, D("0.01"), D(1), D(1), "shares")
         )
 
-    expiry = next(
-        e for y, m in _months_from(today, 4) if ((e := third_friday(y, m)) - today).days >= 21
-    )
-    for underlying, strikes in OPTION_STRIKES.items():
-        for strike in strikes:
+    monthly = (third_friday(y, m) for y, m in _months_from(today, 5))
+    expiries = [e for e in monthly if (e - today).days >= 14][:OPTION_EXPIRIES]
+    for (underlying, step), expiry in itertools.product(OPTION_STRIKE_STEP.items(), expiries):
+        middle = round(prices[underlying] / step)
+        for n in range(-STRIKES_EACH_SIDE, STRIKES_EACH_SIDE + 1):
+            strike = max(middle + n, 1) * step
             for right, word in (("C", "call"), ("P", "put")):
                 items.append(
                     Instrument(

@@ -8,7 +8,7 @@ bond, the 10-year future and the yield future all follow the same curve.
 import json
 import math
 import random
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -40,6 +40,10 @@ class SimulatedMarket:
         self._prices = dict(START_PRICES)
         self._yields = dict(START_YIELDS)
         self._repo = dict(START_REPO)
+
+    @property
+    def prices(self) -> Mapping[str, float]:
+        return self._prices
 
     def save(self) -> str:
         return json.dumps([self._prices, list(self._yields.items()), self._repo])

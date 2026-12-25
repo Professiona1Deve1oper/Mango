@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Alert, AssetClass, Instrument, MarketRow, Position, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
+import { OptionChain } from "./OptionChain";
 import { PriceChart } from "./PriceChart";
 import { type CurvePoint, YieldCurve } from "./YieldCurve";
 
@@ -32,10 +33,6 @@ const change: Column = {
     return value > 0 && /[1-9]/.test(text) ? `+${text}` : text;
   },
 };
-const greek = (label: string, key: "delta" | "gamma" | "vega" | "theta", digits: number): Column => ({
-  label,
-  render: (_, r) => (r.analytics?.[key] == null ? "" : number(r.analytics[key], digits)),
-});
 const yieldColumn: Column = {
   label: "Yield",
   render: (_, r) => (r.analytics?.yield_pct == null ? "" : `${number(r.analytics.yield_pct, 3)}%`),
@@ -50,16 +47,7 @@ const COLUMNS: Record<AssetClass, Column[]> = {
     expiry,
     { label: "Contract value", render: (_, r) => money(r.analytics?.exposure ?? 0) },
   ],
-  OPTION: [
-    {
-      label: "Implied vol",
-      render: (_, r) => (r.analytics?.implied_vol == null ? "" : `${number(r.analytics.implied_vol, 1)}%`),
-    },
-    greek("Delta", "delta", 2),
-    greek("Gamma", "gamma", 4),
-    greek("Vega", "vega", 2),
-    greek("Theta", "theta", 2),
-  ],
+  OPTION: [], // shown as a chain instead
   BOND: [
     yieldColumn,
     { label: "DV01 per $1M", render: (_, r) => money(Number(r.analytics?.dv01 ?? 0) * 1e6) },
@@ -109,7 +97,10 @@ export function Market({ instruments, rows, tab, onTab, selected, position, aler
         ))}
       </nav>
       <div className="scroll">
-        <table>
+        {tab === "OPTION" && (
+          <OptionChain options={shown} listed={listed} selected={selected} onPick={onPick} />
+        )}
+        {tab !== "OPTION" && <table>
           <thead>
             <tr>
               <th className="text">Instrument</th>
@@ -151,7 +142,7 @@ export function Market({ instruments, rows, tab, onTab, selected, position, aler
               </tr>
             ))}
           </tbody>
-        </table>
+        </table>}
         {tab === "YIELD" && (
           <p className="note">To trade the curve itself, use the Bonds tab. Bond orders can be entered by yield.</p>
         )}
