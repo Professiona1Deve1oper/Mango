@@ -29,7 +29,7 @@ simulated money.
 - **Charts:** prices over the last hour, day or week, with your own trades and average cost marked, and an
   average line to show the direction. Any two instruments can be compared on one chart. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
-  before you send. Or give the share of your money each stock should have, and Mango works
+  before you send. Save the ones you use often under a name. Or give the share of your money each stock should have, and Mango works
   out the orders.
 - **Execution:** have an order wait for a set time, or until this or another instrument reaches a price, with a
   target and stop ready for when it fills, split it over several prices, spread it

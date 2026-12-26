@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { type Instrument, type MarketRow, type Order, type OrderRequest, type Position, post } from "./api";
+import { type FormEvent, useEffect, useState } from "react";
+import {
+  get, type Instrument, type MarketRow, type Order, type OrderRequest, type Position, post, put, remove, type SavedBasket,
+} from "./api";
 import { type Line, parseBasket } from "./basketText";
 import { money, price, quantity, sideLabel } from "./format";
 import { Rebalance } from "./Rebalance";
@@ -7,6 +9,49 @@ import { Rebalance } from "./Rebalance";
 interface Checked extends Line {
   id: string;
   result?: Order;
+}
+
+/** Baskets kept under a name. `text` is the one being typed now. */
+function SavedBaskets({ text, onUse }: { text: string; onUse: (text: string) => void }) {
+  const [saved, setSaved] = useState<SavedBasket[]>([]);
+  const [name, setName] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  const load = () => get<SavedBasket[]>("/api/baskets").then(setSaved);
+  const run = (change: Promise<unknown>) =>
+    change.then(load).then(() => setError(undefined), (e: Error) => setError(e.message));
+  useEffect(() => void run(Promise.resolve()), []);
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    run(put("/api/baskets", { name, text }).then(() => setName(undefined)));
+  }
+
+  return (
+    <div>
+      {saved.length > 0 && <span className="muted">Saved:</span>}
+      {saved.map((b) => (
+        <span key={b.name} className="chip">
+          <button className="action" title={b.text} onClick={() => onUse(b.text)}>{b.name}</button>
+          <button className="action" aria-label={`Remove the saved basket ${b.name}`} title="Remove"
+            onClick={() => run(remove(`/api/baskets?name=${encodeURIComponent(b.name)}`))}>✕</button>
+        </span>
+      ))}
+      {name === undefined ? (
+        text.trim() && !saved.some((b) => b.text === text) && (
+          <button className="action" onClick={() => setName("")}>Save this basket…</button>
+        )
+      ) : (
+        <form onSubmit={save}>
+          <input required maxLength={60} autoFocus aria-label="Name for the basket" placeholder="Name"
+            value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="action">{saved.some((b) => b.name === name.trim()) ? "Replace" : "Save"}</button>
+          <button type="button" className="action" onClick={() => setName(undefined)}>Not now</button>
+        </form>
+      )}
+      {error && <span role="alert" className="loss">{error}</span>}
+    </div>
+  );
 }
 
 const EXAMPLE = "buy, 100, AAPL\nsell, 50, SPY, 605\nbuy, 1000000, UST 10Y Nov36";
@@ -86,6 +131,7 @@ export function Basket({ instruments, market, positions, equity }: {
           <button className="action" onClick={() => setRebalancing(true)}>Rebalance stocks…</button>
           {error && <span role="alert" className="loss">{error}</span>}
         </div>
+        <SavedBaskets text={text} onUse={(saved) => { setText(saved); setError(undefined); }} />
       </div>
     );
   }

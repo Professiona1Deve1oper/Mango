@@ -196,7 +196,7 @@ class Store:
         """Forget all trading, and begin with `first` as the only cash.
 
         Everything is first copied to a new file, whose path is returned. The market,
-        limits, alerts and watchlist stay. In memory there is no copy.
+        limits, alerts, watchlist and saved baskets stay. In memory there is no copy.
         """
         copy = None
         if self.path:

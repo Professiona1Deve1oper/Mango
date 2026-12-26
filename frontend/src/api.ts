@@ -276,6 +276,11 @@ export interface TradeGroup {
   stats: TradeStats;
 }
 
+export interface SavedBasket {
+  name: string;
+  text: string;
+}
+
 export type Measure = "TODAY" | "EQUITY" | "AVAILABLE";
 
 export interface Alert {

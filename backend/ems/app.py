@@ -69,6 +69,7 @@ from .margin import Funds
 from .market_data import SimulatedMarket
 from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
+from .saved import Name, Saved, TooMany
 from .store import Store
 from .stress import SCENARIOS, Shock, StressResult
 from .trades import ClosedTrade, TradeStats, breakdown
@@ -167,6 +168,13 @@ class Trade(BaseModel):
 
 class Note(BaseModel):
     note: str = Field(max_length=500)
+
+
+class SavedBasket(BaseModel):
+    """As typed on screen. It is only checked when it is used."""
+
+    name: Name
+    text: Annotated[str, Field(min_length=1, max_length=50_000)]
 
 
 class Watch(BaseModel):
@@ -303,6 +311,7 @@ class Simulation:
         self.algos = AlgoManager(self.engine)
         self.alerts = AlertBook(self.store)
         self.rfqs = RfqDesk(self.engine, seed)
+        self.baskets = Saved(self.store, "baskets", str)
         self.watchlist: list[str] = json.loads(self.store.get("watchlist") or "[]")
         # Mid prices for the chart, as (milliseconds, price). Those for longer charts are
         # further apart, and kept in the store.
@@ -688,6 +697,22 @@ def create_app(
         if not all(t.symbol in engine.analytics for t in trades):
             raise HTTPException(409, "No price for this yet")
         return engine.margin_change([(t.symbol, t.side.sign * t.quantity) for t in trades])
+
+    @app.get("/api/baskets")
+    async def baskets() -> list[SavedBasket]:
+        return [SavedBasket(name=n, text=t) for n, t in simulation.baskets.items.items()]
+
+    @app.put("/api/baskets", status_code=204)
+    async def save_basket(basket: SavedBasket) -> None:
+        """Keep a basket to use again. It replaces one with the same name."""
+        try:
+            simulation.baskets.put(basket.name, basket.text)
+        except TooMany as reason:
+            raise HTTPException(409, str(reason)) from None
+
+    @app.delete("/api/baskets", status_code=204)
+    async def remove_basket(name: str) -> None:
+        simulation.baskets.remove(name)
 
     @app.post("/api/basket/check")
     async def check_basket(requests: Basket) -> list[str | None]:
