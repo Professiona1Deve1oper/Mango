@@ -111,3 +111,17 @@ def test_sent_one_by_one_where_a_venue_cannot_fill_them_together(desk, monkeypat
     refused(desk, request("BUY", LOW), request("SELL", HIGH, "0.5"), because="multiple")
     orders = desk.engine.submit_together([request("BUY", LOW, 60), request("SELL", HIGH, 60)])
     assert [o.filled_quantity for o in orders] == [50, 20]
+
+
+def test_a_butterfly_sells_two_for_each_it_buys(desk):
+    top = "AAPL 270115 240C"
+    desk.quote(top, 2, 2, size=50)
+    refused(desk, request("BUY", LOW, 11), request("SELL", HIGH, 22), request("BUY", top, 11),
+            because="Only 10 can fill")  # fmt: skip
+    desk.engine.transfer(D(5_000) - STARTING_CASH)
+    desk.engine.submit_together(
+        [request("BUY", LOW, 5), request("SELL", HIGH, 10), request("BUY", top, 5)]
+    )
+    assert held(desk) == {LOW: 5, HIGH: -10, top: 5}
+    # Both sold ones are covered, so it needs no more than what the bought ones cost.
+    assert desk.engine.funds().initial == 5 * (7 + 2) * 100

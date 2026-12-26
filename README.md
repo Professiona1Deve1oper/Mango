@@ -11,7 +11,7 @@ simulated money.
 | Product | What is specific to it |
 |---|---|
 | Stocks | Twelve large US stocks and ETFs, per-share fees |
-| Options | Chains by strike and expiry, spreads, straddles and strangles with their break-evens, priced from the underlying stock, with implied volatility and Greeks |
+| Options | Chains by strike and expiry, spreads, straddles, strangles, butterflies and iron condors with their break-evens, priced from the underlying stock, with implied volatility and Greeks |
 | Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
 | Bonds | US Treasuries, ordered by price or by yield, or by asking dealers for quotes, with accrued interest and DV01 |
 | Repo | Borrow or lend cash by rate and term, with interest, collateral and haircut |
@@ -182,8 +182,8 @@ Conventions worth knowing:
 
 - Value at risk uses typical price swings set in `value_at_risk.py`, not measured ones, even
   with real prices.
-- The two sides of an option spread fill together or not at all, so no more at once than
-  both sides show. At Alpaca they are separate orders, where one can fill without the other.
+- The sides of an option spread fill together or not at all, so no more at once than
+  all of them show. At Alpaca they are separate orders, where one can fill without the other.
 - There is no login. The server only listens on your own machine, and refuses requests
   from other websites.
 - US holidays are skipped, but trading hours and early closes are not modelled.
