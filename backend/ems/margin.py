@@ -8,6 +8,7 @@ option needs less when something held limits its loss (see `relief`).
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from . import dates
@@ -107,6 +108,9 @@ def relief(
     Stock covers it completely: bought for a call, sold short for a put. A bought
     option of the same kind that lasts at least as long limits the loss to the gap
     between the strikes. Cover only counts if no working order could take it away.
+
+    Taken in pairs, both halves of a condor would count, though only one can lose. So
+    options that expire together never need more than the most they can lose together.
     """
     short: dict[str, Decimal] = {}
     cover: dict[str, Decimal] = {}
@@ -130,6 +134,7 @@ def relief(
                 if needed < alone:
                     pairs.append((alone - needed, s, c))
     saved: dict[str, Decimal] = {}
+    lent: set[tuple[str, date]] = set()  # with an option that covers one of another expiry
     for saving, s, c in sorted(pairs, reverse=True):
         each = instruments[s].multiplier / instruments[c].multiplier  # 100 shares, or 1 option
         contracts = min(short[s], abs(cover[c]) // each)
@@ -137,7 +142,50 @@ def relief(
             short[s] -= contracts
             cover[c] -= contracts * each * (1 if cover[c] > 0 else -1)
             saved[s] = saved.get(s, ZERO) + saving * contracts
+            if instruments[c].expiry not in (None, instruments[s].expiry):
+                lent.add((instruments[c].underlying, instruments[c].expiry))
+
+    groups: dict[tuple[str, date], dict[Instrument, Decimal]] = {}
+    for symbol, r in reach.items():
+        i = instruments[symbol]
+        if i.asset_class is AssetClass.OPTION and r.least:
+            groups.setdefault((i.underlying, i.expiry), {})[i] = r.least
+    for key, held in groups.items():
+        worst = _worst_at_expiry(held)
+        if key in lent or worst is None:
+            continue
+        # From what they are worth now to the worst they could be. The bought ones are
+        # counted in full already, so this is what is left for the sold ones.
+        sold = {i: requirement(i, q, quotes, analytics).initial for i, q in held.items() if q < 0}
+        owed = sum((-held[i] * quotes[i.symbol].mid * i.multiplier for i in sold), ZERO)
+        most = max(-worst - owed, ZERO)
+        extra = sum((alone - saved.get(i.symbol, ZERO) for i, alone in sold.items()), ZERO) - most
+        for i, alone in sold.items():
+            if extra <= 0:
+                break
+            before = saved.get(i.symbol, ZERO)
+            saved[i.symbol] = min(before + extra, alone)
+            extra -= saved[i.symbol] - before
     return saved
+
+
+def _worst_at_expiry(held: Mapping[Instrument, Decimal]) -> Decimal | None:
+    """The least these options could be worth when they all expire, or None if there
+    is no limit to what they can lose."""
+    if sum(q * i.multiplier for i, q in held.items() if i.right == "C") < 0:
+        return None
+
+    def worth(spot: Decimal) -> Decimal:
+        return sum(
+            (
+                q * i.multiplier * max(spot - i.strike if i.right == "C" else i.strike - spot, ZERO)
+                for i, q in held.items()
+            ),
+            ZERO,
+        )
+
+    # It changes direction only at the strikes.
+    return min(worth(spot) for spot in (ZERO, *(i.strike for i in held)))
 
 
 def _gap(sold: Instrument, held: Instrument, quantity: Decimal) -> Decimal | None:

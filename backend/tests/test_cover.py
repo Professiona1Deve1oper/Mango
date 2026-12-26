@@ -75,6 +75,28 @@ def test_cover(desk, trades, expected):
     assert tied_up(desk) == expected
 
 
+def test_only_one_half_of_a_condor_can_lose(desk):
+    trade(desk, (1, f"{JAN} 220P"), (1, f"{JAN} 235C"), (-1, f"{JAN} 225P"), (-1, f"{JAN} 230C"))
+    # Either half loses up to 500, less the 4 + 7 that both sold ones already count as owing.
+    assert tied_up(desk) == 0
+    trade(desk, (-1, f"{JAN} 235C"), (-1, f"{JAN} 225P"), (1, f"{JAN} 230P"))
+    # Now one call is without cover, so nothing limits the loss.
+    assert tied_up(desk) > 1_000
+
+
+def test_halves_that_owe_little(desk):
+    for strike, right in ((220, "P"), (225, "P"), (230, "C"), (235, "C")):
+        desk.quote(f"AAPL {JAN} {strike}{right}", 1, 1)
+    trade(desk, (1, f"{JAN} 220P"), (1, f"{JAN} 235C"), (-1, f"{JAN} 225P"), (-1, f"{JAN} 230C"))
+    assert tied_up(desk) == 300  # 500 for one half, less 1 + 1 owing; 800 in pairs
+
+
+def test_an_option_does_not_cover_twice_across_expiries(desk):
+    trade(desk, (1, f"{FEB} 235C"), (-1, f"{JAN} 230C"), (-1, f"{FEB} 235P"), (1, f"{FEB} 220P"))
+    # The February call covers January, so February is taken in pairs: 1,500 less the 1,000 owing.
+    assert tied_up(desk) == 500
+
+
 def test_one_cover_is_used_once(desk):
     trade(desk, (1, f"{JAN} 220P"), (-1, f"{JAN} 230P"), (-1, f"{JAN} 225P"))
     # It saves 4,300 on the 230 put (4,600 to 300), and 4,000 on the other.
