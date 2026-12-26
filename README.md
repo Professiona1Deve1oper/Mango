@@ -22,6 +22,7 @@ simulated money.
 
 - **Orders:** market, limit and stop orders, which can be amended or cancelled while working, and
   can last until cancelled or for today only.
+  Give a quantity, or an amount in dollars and the ticket works out how many that buys.
 - **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send.
   `b` and `s` switch between buy and sell.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.

@@ -67,6 +67,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [shown, setShown] = useState("");
   const [protect, setProtect] = useState(false);
   const [exit, setExit] = useExitDraft();
+  const [worth, setWorth] = useState("");
   const [mostToLose, setMostToLose] = useState("");
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
@@ -124,13 +125,29 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   useEffect(() => {
     if (perUnit === undefined || !(Number(mostToLose) > 0)) return;
     const size = sizeFor(Number(mostToLose), perUnit, lot);
-    if (size) setQuantity(String(size));
+    if (size) {
+      setQuantity(String(size));
+      setWorth("");
+    }
   }, [mostToLose, exit.stop, exit.trailing, level, type, side, protect]);
+
+  // What one unit costs, or for products that are not paid for up front, what it is worth.
+  const unitValue = i.asset_class === "OPTION"
+    ? Number(touch) * Number(i.multiplier)
+    : Number(row.analytics?.exposure ?? 0);
+
+  /** As many as the amount pays for, once, so that it does not change while prices move. */
+  function pickWorth(amount: string) {
+    setWorth(amount);
+    setMostToLose("");
+    if (Number(amount) > 0 && unitValue > 0) setQuantity(String(sizeFor(Number(amount), unitValue, lot)));
+  }
 
   // Ways out of what is held, each filling in the side and the quantity.
   const out = (size: number) => {
     setSide(held > 0 ? "SELL" : "BUY");
     setQuantity(String(size));
+    setWorth("");
     setMostToLose("");
   };
   const half = sizeFor(Math.abs(held) / 2, 1, lot);
@@ -260,12 +277,25 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         </select>
       </label>}
 
-      <label>
-        <span>Quantity <em>{i.quantity_unit}</em></span>
-        <input inputMode="decimal" type="number" required min={i.lot} step={i.lot} value={quantity}
-          autoFocus={focus} onFocus={(e) => e.target.select()}
-          onChange={(e) => { setQuantity(e.target.value); setMostToLose(""); }} />
-      </label>
+      <div className={isRepo ? "size" : "size pair"}>
+        <label>
+          <span>Quantity <em>{i.quantity_unit}</em></span>
+          <input inputMode="decimal" type="number" required min={i.lot} step={i.lot} value={quantity}
+            autoFocus={focus} onFocus={(e) => e.target.select()}
+            onChange={(e) => { setQuantity(e.target.value); setWorth(""); setMostToLose(""); }} />
+        </label>
+        {!isRepo && (
+          <label title="Sets the most that this amount pays for">
+            <span>Or for up to <em>USD</em></span>
+            <input inputMode="decimal" type="number" min="0" step="any" value={worth}
+              placeholder={money(Number(quantity) * unitValue).replace("$", "")}
+              onChange={(e) => pickWorth(e.target.value)} />
+          </label>
+        )}
+      </div>
+      {Number(quantity) === 0 && Number(worth) > 0 && (
+        <p className="loss">The smallest order costs {money(unitValue * lot, 2)}</p>
+      )}
 
       {held !== 0 && (
         <p className="held">
