@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from ems import engine
 from ems.algos import AlgoManager, AlgoRefused, AlgoRequest
-from ems.domain import AssetClass, OrderRequest, now
+from ems.domain import AssetClass, ExitLevels, OrderRequest, now
 from ems.store import Store
 from tests.conftest import Desk
 
@@ -279,3 +279,60 @@ def test_protection_survives_a_restart(tmp_path):
     move(after, algos, 114)
     assert held(after) == 0
     assert not after.engine.open_orders()
+
+
+def test_changing_a_target_moves_the_order_at_the_venue(desk, algos):
+    exit = protect(algos, take_profit=110, stop_loss=90)
+    algos.change_exit(exit.id, ExitLevels(take_profit=105, stop_loss=95))
+    [order] = desk.engine.open_orders()
+    assert (order.limit_price, exit.status) == (105, "RUNNING")
+    move(desk, algos, 95)
+    assert held(desk) == 0 and exit.status == "COMPLETED"
+
+
+def test_a_target_can_be_dropped_or_added(desk, algos):
+    exit = protect(algos, take_profit=110)
+    algos.change_exit(exit.id, ExitLevels(stop_loss=95))
+    assert not desk.engine.open_orders()
+    algos.change_exit(exit.id, ExitLevels(take_profit=101))
+    move(desk, algos, 101)
+    assert held(desk) == 0
+
+
+def test_a_new_trailing_distance_counts_from_the_price_now(desk, algos):
+    exit = protect(algos, trail_by=5)
+    move(desk, algos, 120)
+    move(desk, algos, 117)
+    algos.change_exit(exit.id, ExitLevels(trail_by=5, take_profit=130))
+    assert exit.stop_price == 115  # the distance is the same, so nothing else changes
+    algos.change_exit(exit.id, ExitLevels(trail_by=2))
+    assert exit.stop_price == 115
+    move(desk, algos, 118)
+    assert exit.stop_price == 116 and held(desk) == 100
+
+
+def test_a_change_survives_a_restart(tmp_path):
+    store = Store(tmp_path / "x.db")
+    desk = Desk(store)
+    desk.quote("AAPL", 100, 100)
+    desk.send("BUY", 100, "AAPL")
+    algos = AlgoManager(desk.engine)
+    algos.change_exit(protect(algos, stop_loss=90).id, ExitLevels(stop_loss=97))
+    again = Desk(store)
+    move(again, AlgoManager(again.engine), 96)
+    assert held(again) == 0
+
+
+def test_changes_that_are_refused(desk, algos):
+    exit = protect(algos, take_profit=110, stop_loss=90)
+    for levels, why in (
+        ({"stop_loss": 100}, "at once"), ({"take_profit": 99}, "already reached"), ({"stop_loss": "90.001"}, "mult"),
+    ):  # fmt: skip
+        with pytest.raises(AlgoRefused, match=why):
+            algos.change_exit(exit.id, ExitLevels(**levels))
+    assert (exit.request.take_profit, exit.request.stop_loss) == (110, 90)
+    [order] = desk.engine.open_orders()
+    assert order.limit_price == 110
+    algos.cancel(exit.id)
+    with pytest.raises(AlgoRefused, match="too late"):
+        algos.change_exit(exit.id, ExitLevels(stop_loss=95))

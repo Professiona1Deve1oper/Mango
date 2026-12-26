@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ExitLevels, Instrument } from "./api";
-import { snapToTick } from "./format";
+import { snapToTick, trim } from "./format";
 
 export interface ExitDraft {
   target: string;
@@ -8,8 +8,10 @@ export interface ExitDraft {
   trailing: boolean;
 }
 
-export function useExitDraft() {
-  return useState<ExitDraft>({ target: "", stop: "", trailing: false });
+export function useExitDraft(now?: ExitLevels) {
+  return useState<ExitDraft>({
+    target: trim(now?.take_profit ?? ""), stop: trim(now?.trail_by ?? now?.stop_loss ?? ""), trailing: !!now?.trail_by,
+  });
 }
 
 /** What to send, or undefined when nothing has been filled in. */

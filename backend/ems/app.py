@@ -39,6 +39,7 @@ from .domain import (
     AmendRequest,
     AssetClass,
     CashInterest,
+    ExitLevels,
     Fill,
     Instrument,
     Order,
@@ -752,6 +753,18 @@ def create_app(
             raise HTTPException(409, str(refused)) from None
         except DuplicateOrder:
             raise HTTPException(409, "That client_order_id was used for a different order") from None
+        await publish()
+        return algo
+
+    @app.put("/api/algos/{algo_id}/exit")
+    async def change_exit(algo_id: str, levels: ExitLevels) -> Algo:
+        """Move the target or stop of a running exit."""
+        try:
+            algo = simulation.algos.change_exit(algo_id, levels)
+        except UnknownAlgo:
+            raise HTTPException(404, "Unknown algorithm") from None
+        except AlgoRefused as refused:
+            raise HTTPException(409, str(refused)) from None
         await publish()
         return algo
 

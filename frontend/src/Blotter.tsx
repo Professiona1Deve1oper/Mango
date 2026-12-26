@@ -9,6 +9,7 @@ import {
   type Side,
   type Position,
   post,
+  put,
   type Snapshot,
 } from "./api";
 import { Alerts } from "./Alerts";
@@ -263,7 +264,15 @@ function Positions({ rows, instruments, algos, listed, market, onClose }: {
                 {!flat && (
                   <span className="actions">
                     {exit ? (
-                      <span className="muted">{exitPlan(exit, i)}</span>
+                      <>
+                        <span className="muted">{exitPlan(exit, i)}</span>
+                        {exit.algo.request.strategy === "EXIT" && !exit.algo.triggered && (
+                          <button className="action" aria-expanded={protecting === p.symbol}
+                            onClick={() => setProtecting(protecting === p.symbol ? undefined : p.symbol)}>
+                            Change…
+                          </button>
+                        )}
+                      </>
                     ) : (
                       i.asset_class !== "REPO" && (
                         <button className="action" aria-expanded={protecting === p.symbol}
@@ -286,10 +295,10 @@ function Positions({ rows, instruments, algos, listed, market, onClose }: {
                 )}
               </td>
             </tr>
-            {protecting === p.symbol && !exit && !flat && (
+            {protecting === p.symbol && !flat && (!exit || (exit.algo.request.strategy === "EXIT" && !exit.algo.triggered)) && (
               <tr>
                 <td colSpan={12}>
-                  <ProtectForm position={p} instrument={i} onDone={() => setProtecting(undefined)} />
+                  <ProtectForm key={exit?.algo.id} position={p} instrument={i} exit={exit?.algo} onDone={() => setProtecting(undefined)} />
                 </td>
               </tr>
             )}
@@ -319,25 +328,32 @@ function exitPlan({ algo, stop_price }: AlgoView, i: Instrument): string {
   ].filter(Boolean).join(", ");
 }
 
-function ProtectForm({ position, instrument: i, onDone }: {
+function ProtectForm({ position, instrument: i, exit, onDone }: {
   position: Position;
   instrument: Instrument;
+  /** To change, if there is one already. */
+  exit?: Algo;
   onDone: () => void;
 }) {
-  const [draft, setDraft] = useExitDraft();
+  const [draft, setDraft] = useExitDraft(exit?.request);
   const [error, setError] = useState<string>();
+  const size = quantity(exit?.request.quantity ?? position.quantity.replace("-", ""));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      await post<Algo>("/api/algos", {
-        client_order_id: crypto.randomUUID(),
-        strategy: "EXIT",
-        symbol: position.symbol,
-        side: Number(position.quantity) > 0 ? "SELL" : "BUY",
-        quantity: position.quantity.replace("-", ""),
-        ...exitLevels(draft),
-      });
+      if (exit) {
+        await put(`/api/algos/${exit.id}/exit`, exitLevels(draft) ?? {});
+      } else {
+        await post<Algo>("/api/algos", {
+          client_order_id: crypto.randomUUID(),
+          strategy: "EXIT",
+          symbol: position.symbol,
+          side: Number(position.quantity) > 0 ? "SELL" : "BUY",
+          quantity: position.quantity.replace("-", ""),
+          ...exitLevels(draft),
+        });
+      }
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -346,10 +362,10 @@ function ProtectForm({ position, instrument: i, onDone }: {
 
   return (
     <form className="amend" onSubmit={submit}>
-      <span>Close all {quantity(position.quantity.replace("-", ""))} when the price reaches</span>
+      <span>Close {exit ? "up to" : "all"} {size} when the price reaches</span>
       <ExitFields draft={draft} onChange={setDraft} instrument={i} autoFocus />
-      <button className="action">Protect position</button>
-      <button type="button" className="action" onClick={onDone}>Not now</button>
+      <button className="action">{exit ? "Change" : "Protect position"}</button>
+      <button type="button" className="action" onClick={onDone}>{exit ? "Leave as it is" : "Not now"}</button>
       {error && <span role="alert" className="loss">{error}</span>}
     </form>
   );

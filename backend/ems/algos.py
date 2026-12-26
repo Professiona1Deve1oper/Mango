@@ -534,12 +534,38 @@ class AlgoManager:
         first = min(r.quantity, self._engine.max_order_quantity(r.symbol))
         if reason := self._engine.why_not(self._child_request(r, first, limit=r.take_profit)):
             return reason
+        return self._why_not_levels(r)
+
+    def _why_not_levels(self, r: AlgoRequest) -> str | None:
         touch = self._touch(r.symbol, r.side)
         if r.stop_loss and (touch - r.stop_loss) * r.side.sign >= 0:
             return f"The stop would trigger at once; the price is {touch:f}"
         if r.take_profit and (r.take_profit - touch) * r.side.sign >= 0:
             return f"The target is already reached; the price is {touch:f}"
         return None
+
+    def change_exit(self, algo_id: str, levels: ExitLevels) -> Algo:
+        """Move the target or stop of a running exit, which protects throughout."""
+        algo = self._algos.get(algo_id)
+        if algo is None:
+            raise UnknownAlgo(algo_id)
+        if algo.request.strategy is not Strategy.EXIT:
+            raise AlgoRefused("Only a target or stop can be changed")
+        if algo.status is not AlgoStatus.RUNNING or algo.triggered:
+            raise AlgoRefused("It is too late to change this one")
+        tick = self._engine.instruments[algo.request.symbol].tick
+        changes = levels.model_dump()
+        if any(level is not None and level % tick for level in changes.values()):
+            raise AlgoRefused(f"Target and stop must be multiples of {tick:f}")
+        request = algo.request.model_copy(update=changes)
+        if reason := self._why_not_levels(request):
+            raise AlgoRefused(reason)
+        if request.trail_by != algo.request.trail_by:
+            algo.best_price = None  # a new distance counts from the price now
+        algo.request = request
+        self._save(algo)
+        self._work(algo, now())
+        return algo
 
     def _work_exit(self, algo: Algo, at: datetime) -> None:
         """Rest the target at the venue and watch the stop here.
@@ -576,7 +602,11 @@ class AlgoManager:
             self._stop_opening(algo, entry)
 
         wanted = min(left, self._engine.max_order_quantity(r.symbol))
-        if resting and (algo.triggered or resting.remaining != wanted):
+        if resting and (
+            algo.triggered
+            or resting.remaining != wanted
+            or resting.limit_price != r.take_profit
+        ):
             self._replaced.add(resting.id)
             self._engine.cancel(resting.id)
             if resting.status.is_open:
