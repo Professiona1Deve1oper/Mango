@@ -91,6 +91,7 @@ def _filled(answer: dict) -> tuple[Decimal, Decimal]:
 class AlpacaVenue:
     name = "ALPACA-PAPER"
     ends_day_orders = True  # and one sent after the close is for the next day
+    fills_at_once = False
 
     def __init__(self, client: AlpacaClient):
         self._client = client

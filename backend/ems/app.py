@@ -56,6 +56,7 @@ from .engine import (
     DuplicateOrder,
     Engine,
     PositionView,
+    SpreadRefused,
     TransferRefused,
     UnknownOrder,
     Upcoming,
@@ -677,6 +678,22 @@ def create_app(
             raise HTTPException(422, "Orders in a basket cannot have an exit attached")
         try:
             return [engine.submit(r) for r in requests]
+        except DuplicateOrder as duplicate:
+            raise HTTPException(409, f"{duplicate} was used for a different order") from None
+        finally:
+            await publish()
+
+    @app.post("/api/spread")
+    async def send_spread(requests: Annotated[list[OrderRequest], Field(min_length=2, max_length=4)]) -> list[Order]:
+        """Fill every side at once, or send nothing."""
+        if len({r.client_order_id for r in requests}) < len(requests):
+            raise HTTPException(422, "Every order needs its own client_order_id")
+        if any(r.exit for r in requests):
+            raise HTTPException(422, "Orders in a spread cannot have an exit attached")
+        try:
+            return engine.submit_together(requests)
+        except SpreadRefused as refused:
+            raise HTTPException(409, f"Nothing was sent: {refused}") from None
         except DuplicateOrder as duplicate:
             raise HTTPException(409, f"{duplicate} was used for a different order") from None
         finally:

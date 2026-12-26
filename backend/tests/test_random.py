@@ -10,7 +10,7 @@ from ems import dates
 from ems.algos import AlgoRefused, AlgoRequest
 from ems.app import Simulation, snapshot_json
 from ems.domain import AmendRequest, OrderRequest
-from ems.engine import AmendRefused
+from ems.engine import AmendRefused, SpreadRefused
 from ems.rfq import RfqRefused, RfqRequest
 from ems.store import Store
 
@@ -27,7 +27,7 @@ def act(simulation, choose, step):
         "client_order_id": str(step), "symbol": symbol, "side": side, "quantity": quantity,
     }
     near = max(quote.bid + choose.randint(-20, 20) * i.tick, i.tick)
-    match choose.randint(1, 10):
+    match choose.randint(1, 11):
         case 1 | 2 | 3:
             engine.submit(OrderRequest(type="MARKET", **order))
         case 4 | 5:
@@ -45,6 +45,15 @@ def act(simulation, choose, step):
             engine.amend(picked.id, AmendRequest(quantity=picked.quantity + i.lot))
         case 9 if working := engine.open_orders():
             engine.cancel(choose.choice(working).id)
+        case 11:
+            options = [s for s in simulation.listed if engine.instruments[s].underlying]
+            sides = zip(choose.sample(options, 2), choose.choices(["BUY", "SELL"], k=2), strict=True)
+            sent = engine.submit_together([
+                OrderRequest(client_order_id=f"{step}-{s}", symbol=s, side=way, type="MARKET",
+                             quantity=choose.randint(1, 30))
+                for s, way in sides
+            ])  # fmt: skip
+            assert [o.status for o in sent] == ["FILLED", "FILLED"]
         case 10:
             simulation.rfqs.ask(RfqRequest(symbol=symbol, side=side, quantity=quantity))
 
@@ -65,7 +74,7 @@ def test_random_trading(seed, tmp_path, monkeypatch):
     for step in range(STEPS):
         try:
             act(simulation, choose, step)
-        except (AlgoRefused, AmendRefused, RfqRefused):
+        except (AlgoRefused, AmendRefused, RfqRefused, SpreadRefused):
             pass  # a clear refusal is a fine answer
         simulation.tick()
 

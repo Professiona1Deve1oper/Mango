@@ -36,6 +36,7 @@ class _Resting:
 
 class SimulatedVenue:
     ends_day_orders = False
+    fills_at_once = True
 
     def __init__(self, name: str, commission: Callable[[Decimal], Decimal]):
         """`commission` maps a filled quantity to a fee."""
@@ -66,6 +67,10 @@ class SimulatedVenue:
         self._match(resting)
         if order.time_in_force is TimeInForce.IOC and order.id in self._resting:
             self._drop(resting, "Unfilled remainder of IOC order")
+
+    def fillable(self, order: Order) -> Decimal:
+        """How much of a market order would fill if it were sent now."""
+        return self._available.get((order.symbol, order.side), Decimal(0))
 
     def cancel(self, order: Order) -> None:
         if resting := self._resting.get(order.id):

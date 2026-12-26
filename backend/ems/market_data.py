@@ -27,7 +27,7 @@ START_REPO = {"REPO GC O/N": 3.70, "REPO GC 1W": 3.68, "REPO GC 1M": 3.64, "REPO
 # (half spread in ticks, typical size at the best price in lots)
 DEPTH = {
     AssetClass.EQUITY: (1, 400),
-    AssetClass.OPTION: (3, 40),
+    AssetClass.OPTION: (3, 100),
     AssetClass.FUTURE: (1, 60),
     AssetClass.YIELD: (1, 100),
     AssetClass.BOND: (1, 5000),

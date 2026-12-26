@@ -69,9 +69,8 @@ export function Spread({ options, strikes, spot }: Props) {
       type: "MARKET", quantity: size, time_in_force: "GTC",
     }));
     try {
-      // Neither is sent unless both would be accepted.
-      const reason = (await post<(string | null)[]>("/api/basket/check", orders)).find(Boolean);
-      setResult(reason ? { ok: false, text: `Nothing was sent: ${reason}` } : outcome(await post<Order[]>("/api/basket", orders)));
+      // Neither is sent unless both can be.
+      setResult(outcome(await post<Order[]>("/api/spread", orders)));
       ids.current = newIds();
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message });

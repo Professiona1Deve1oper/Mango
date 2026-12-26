@@ -181,8 +181,8 @@ Conventions worth knowing:
 
 - Value at risk uses typical price swings set in `value_at_risk.py`, not measured ones, even
   with real prices.
-- The two sides of an option spread are separate orders, so one can fill without the other.
-  Until the bought side has filled, the sold side needs margin as if it stood alone.
+- The two sides of an option spread fill together or not at all, so no more at once than
+  both sides show. At Alpaca they are separate orders, where one can fill without the other.
 - There is no login. The server only listens on your own machine, and refuses requests
   from other websites.
 - US holidays are skipped, but trading hours and early closes are not modelled.

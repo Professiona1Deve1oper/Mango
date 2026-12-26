@@ -54,6 +54,10 @@ class UnknownOrder(Exception):
     pass
 
 
+class SpreadRefused(Exception):
+    """Nothing was sent."""
+
+
 class DuplicateOrder(Exception):
     pass
 
@@ -279,31 +283,89 @@ class Engine:
                 raise DuplicateOrder(request.client_order_id)
             return order
 
-        order = self._make_order(request, f"O{next(self._ids):06d}", algo_id)
-        order.venue = venue or order.venue
         before = self._reach()
-        self._requests[request.client_order_id] = (request, order)
-        self.orders[order.id] = order
-        if quote := self.quotes.get(order.symbol):
-            order.arrival_price = quote.mid
-        self._record(order, OrderStatus.PENDING_NEW, "Received")
-
+        order = self._enter(request, algo_id, venue)
         if reason := self._check(order, before, self._reach()):
             with self._saving():
                 self._reject(order, reason)
             return order
 
-        destination = self._venue_for(order)
         with self._saving():
             # On record before it leaves, so a crash cannot leave a live order
             # that we know nothing about.
             self._save()
+            return self._route(order)
+
+    def _enter(
+        self, request: OrderRequest, algo_id: str | None, venue: str | None = None
+    ) -> Order:
+        """Put a new order on record."""
+        order = self._make_order(request, f"O{next(self._ids):06d}", algo_id)
+        order.venue = venue or order.venue
+        self._requests[request.client_order_id] = (request, order)
+        self.orders[order.id] = order
+        if quote := self.quotes.get(order.symbol):
+            order.arrival_price = quote.mid
+        self._record(order, OrderStatus.PENDING_NEW, "Received")
+        return order
+
+    def _route(self, order: Order) -> Order:
+        destination = self._venue_for(order)
+        with self._saving():
             try:
                 destination.submit(order)
             except Exception:
                 log.exception("Could not route %s to %s", order.id, destination.name)
                 self._reject(order, f"Could not send to {destination.name}")
         return order
+
+    def submit_together(self, requests: list[OrderRequest]) -> list[Order]:
+        """Fill market orders in different instruments all at once, or send none of them.
+
+        They are checked as one trade, so what is bought covers what is sold. Where a
+        venue cannot do that, they are sent one by one if each would be accepted.
+        """
+        known = [r.client_order_id in self._requests for r in requests]
+        if all(known):  # sent again after a lost answer
+            return [self.submit(r) for r in requests]
+        if any(known):
+            raise DuplicateOrder(requests[known.index(True)].client_order_id)
+        if len({r.symbol for r in requests}) < len(requests):
+            raise SpreadRefused("Each side has to be a different instrument")
+        if any(r.type is not OrderType.MARKET for r in requests):
+            raise SpreadRefused("Only market orders can fill together")
+
+        requests = sorted(requests, key=lambda r: r.side is Side.SELL)
+        orders = [self._make_order(r, "", None) for r in requests]
+        if reason := next(filter(None, map(self._validate, orders)), None):
+            raise SpreadRefused(reason)
+        venues = [self._venue_for(o) for o in orders]
+        if not all(v.fills_at_once for v in venues):
+            if reason := next(filter(None, self.why_not_each(requests)), None):
+                raise SpreadRefused(reason)
+            return [self.submit(r) for r in requests]
+
+        if reason := self._why_not_together(orders):
+            raise SpreadRefused(reason)
+        most = min(v.fillable(o) / o.quantity for v, o in zip(venues, orders, strict=True))
+        if most < 1:
+            share = int(most * min(o.quantity for o in orders))
+            raise SpreadRefused(
+                f"Only {share} can fill together right now. Send fewer, or try again"
+            )
+        with self._saving():  # so that a crash cannot keep one side without the other
+            return [self._route(self._enter(r, None)) for r in requests]
+
+    def _why_not_together(self, orders: list[Order]) -> str | None:
+        for order in orders:
+            if order.symbol not in self.analytics:
+                return f"There is no price for {order.symbol}"
+        before = self._reach()
+        after = self._reach_after(before, [(o.symbol, o.quantity * o.side.sign) for o in orders])
+        for order in orders:
+            if reason := self._check_limits(order, before, after):
+                return reason
+        return self._check_equity(before, after)
 
     def is_known(self, client_order_id: str) -> bool:
         return client_order_id in self._requests
@@ -509,6 +571,13 @@ class Engine:
     def _check_risk(
         self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
+        return self._check_limits(order, before, after) or self._check_margin(
+            order, before, after
+        )
+
+    def _check_limits(
+        self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
+    ) -> str | None:
         nothing = risk.Reach(ZERO, ZERO)
         if self.loss_stopped and risk.opens(
             order.side, before.get(order.symbol, nothing), after[order.symbol]
@@ -517,16 +586,22 @@ class Engine:
         return risk.check(
             order, self.instruments[order.symbol], self.limits, self.quotes, self.analytics,
             self.instruments, risk.largest(before), risk.largest(after),
-        ) or self._check_margin(order, before, after)  # fmt: skip
+        )  # fmt: skip
 
     def _check_margin(
         self, order: Order, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
     ) -> str | None:
+        buys_back = order.side is Side.BUY and after[order.symbol].most <= 0
+        # Closing is always allowed, however little is left.
+        return None if buys_back else self._check_equity(before, after)
+
+    def _check_equity(
+        self, before: Mapping[str, risk.Reach], after: Mapping[str, risk.Reach]
+    ) -> str | None:
         used = sum(self._initial_margins(before).values(), ZERO)
         needed = sum(self._initial_margins(after).values(), ZERO)
-        buys_back = order.side is Side.BUY and after[order.symbol].most <= 0
-        if needed <= used or buys_back:
-            return None  # closing is always allowed, however little is left
+        if needed <= used:
+            return None
         equity = self.funds().equity
         if needed <= equity:
             return None
@@ -553,13 +628,21 @@ class Engine:
         """How much more initial margin is needed once these have been traded, each a
         symbol and a signed quantity."""
         before = self._reach()
+        after = self._reach_after(before, trades)
+        return sum(self._initial_margins(after).values(), ZERO) - sum(
+            self._initial_margins(before).values(), ZERO
+        )
+
+    @staticmethod
+    def _reach_after(
+        before: Mapping[str, risk.Reach], trades: Iterable[tuple[str, Decimal]]
+    ) -> dict[str, risk.Reach]:
+        """The same once these have filled, each a symbol and a signed quantity."""
         after = dict(before)
         for symbol, quantity in trades:
             r = after.get(symbol, risk.Reach(ZERO, ZERO))
             after[symbol] = risk.Reach(r.least + quantity, r.most + quantity)
-        return sum(self._initial_margins(after).values(), ZERO) - sum(
-            self._initial_margins(before).values(), ZERO
-        )
+        return after
 
     def _margin(self, symbol: str, quantity: Decimal) -> margin.Requirement:
         return margin.requirement(

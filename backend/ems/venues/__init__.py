@@ -19,6 +19,9 @@ class Venue(Protocol):
     name: str
     # Whether it cancels DAY orders by itself. If not, Mango does it at the roll.
     ends_day_orders: bool
+    # Whether orders fill before `submit` returns, up to `fillable`. Orders in several
+    # instruments can then be filled together. Without it, `fillable` is not needed.
+    fills_at_once: bool
 
     def connect(self, on_report: ReportHandler) -> None: ...
 

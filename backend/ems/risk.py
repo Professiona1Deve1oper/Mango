@@ -159,8 +159,9 @@ def check(
     if order_usd > asset.max_order_usd:
         return f"Order value {_usd(order_usd)} is over the {_usd(asset.max_order_usd)} limit"
 
-    position_usd = after[symbol] * values.exposure
-    if after[symbol] > before.get(symbol, 0) and position_usd > asset.max_position_usd:
+    size = after.get(symbol, 0)  # none if this closes it for certain
+    position_usd = size * values.exposure
+    if size > before.get(symbol, 0) and position_usd > asset.max_position_usd:
         return (
             f"Position could reach {_usd(position_usd)}, "
             f"over the {_usd(asset.max_position_usd)} limit"
