@@ -4,8 +4,12 @@ Positions are not stored. They are rebuilt by replaying the ledger, so they can
 never disagree with the fills behind them.
 """
 
+import glob
+import logging
+import os
 import sqlite3
 from collections.abc import Iterable, Mapping
+from datetime import date
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -20,6 +24,10 @@ from .domain import (
     Transfer,
     now,
 )
+
+log = logging.getLogger(__name__)
+
+BACKUPS_KEPT = 7
 
 Entry = Fill | Settlement | Transfer | CashInterest
 
@@ -151,6 +159,38 @@ class Store:
 
     def put(self, name: str, body: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, body))
+
+    # --- Backups ---
+
+    @property
+    def backup_folder(self) -> Path | None:
+        return self.path.parent / "backups" if self.path else None
+
+    def backups(self) -> list[Path]:
+        """Those made by `back_up`, oldest first."""
+        if not self.path:
+            return []
+        day = "[0-9]" * 4 + "-" + "[0-9]" * 2 + "-" + "[0-9]" * 2
+        return sorted(self.backup_folder.glob(f"{glob.escape(self.path.stem)}-{day}.db"))
+
+    def back_up(self, today: date) -> None:
+        """Copy everything to a file for `today`, unless there is one, and keep the
+        latest few. A failure is logged, as trading should go on without it."""
+        if not self.path:
+            return
+        copy = self.backup_folder / f"{self.path.stem}-{today}.db"
+        unfinished = copy.with_suffix(".part")
+        try:
+            if copy.exists():
+                return
+            self.backup_folder.mkdir(exist_ok=True)
+            unfinished.unlink(missing_ok=True)
+            self._db.execute("VACUUM INTO ?", (str(unfinished),))
+            os.replace(unfinished, copy)  # so a file with this name is always complete
+            for old in self.backups()[:-BACKUPS_KEPT]:
+                old.unlink()
+        except (OSError, sqlite3.Error):
+            log.exception("Could not back up to %s", copy)
 
     def start_over(self, first: Transfer) -> Path | None:
         """Forget all trading, and begin with `first` as the only cash.

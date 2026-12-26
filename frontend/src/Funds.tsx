@@ -1,5 +1,5 @@
-import { type FormEvent, useState } from "react";
-import { type Instrument, post, type Snapshot, type Transfer } from "./api";
+import { type FormEvent, useEffect, useState } from "react";
+import { get, type Instrument, post, type Snapshot, type Transfer } from "./api";
 import { Currencies } from "./Currencies";
 import { day, money, number, time } from "./format";
 import { TABS } from "./Market";
@@ -45,6 +45,23 @@ function StartOver({ onKeep }: { onKeep: () => void }) {
       <button type="button" className="action" autoFocus onClick={onKeep}>Keep this account</button>
       {error && <span role="alert" className="loss">{error}</span>}
     </form>
+  );
+}
+
+/** Where the daily copies of the account are. */
+function Backups({ today }: { today: string }) {
+  const [found, setFound] = useState<{ folder: string; files: string[] } | null>();
+  useEffect(() => {
+    get<typeof found>("/api/backups").then(setFound).catch(() => {});
+  }, [today]); // a new day brings a new one
+  if (!found) return null;
+  const latest = found.files[0]?.match(/\d{4}-\d\d-\d\d/)?.[0];
+  return (
+    <p className={latest ? "note" : "note loss"}>
+      {latest
+        ? `Mango copies your account to a file at the start of each trading day, and keeps the last 7. The latest is from ${day(latest)}, in ${found.folder}.`
+        : `Mango could not make a backup of your account in ${found.folder}. Check that the disk is not full.`}
+    </p>
   );
 }
 
@@ -175,6 +192,7 @@ export function Funds({ snapshot, instruments }: { snapshot: Snapshot; instrumen
           ))}
         </tbody>
       </table>
+      <Backups today={snapshot.trade_date} />
     </div>
   );
 }

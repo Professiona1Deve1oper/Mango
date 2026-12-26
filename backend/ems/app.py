@@ -107,6 +107,12 @@ class MarketRow:
 
 
 @dataclass(frozen=True)
+class Backups:
+    folder: str
+    files: list[str]  # newest first
+
+
+@dataclass(frozen=True)
 class Day:
     """One trading day. Amounts are for that day alone."""
 
@@ -307,6 +313,7 @@ class Simulation:
         self._update_quotes()
         self.engine.resume()
         self.algos.stop_interrupted()
+        self.store.back_up(dates.trade_date())
         self.engine.roll(self.listed)
         if saved := self.store.get("opening_mids"):
             day, mids = json.loads(saved)
@@ -358,6 +365,7 @@ class Simulation:
 
     def tick(self) -> None:
         if dates.trade_date() != self.engine.date:
+            self.store.back_up(dates.trade_date())
             self._closed_days = self._load_closed_days()
             self._relist()
             self.engine.roll(self.listed)
@@ -836,6 +844,14 @@ def create_app(
             raise HTTPException(409, str(refused)) from None
         await publish()
         return entry
+
+    @app.get("/api/backups")
+    async def backups() -> Backups | None:
+        """The daily copies of the account, or null if nothing is saved to a file."""
+        store = simulation.store
+        if not store.path:
+            return None
+        return Backups(str(store.backup_folder.resolve()), [p.name for p in reversed(store.backups())])
 
     @app.post("/api/start-over")
     async def start_over(body: NewAccount) -> str | None:

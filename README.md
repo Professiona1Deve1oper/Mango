@@ -86,6 +86,11 @@ restart. To start afresh, with as much cash as you like, use "Start over" on the
 margin tab. It saves the old account to its own file in the same folder first. Set
 `MANGO_DB` to a file's path to open an old account, or to keep yours somewhere else.
 
+At the start of each trading day, Mango also copies everything to `data/backups` and keeps
+the last 7 copies. To go back to one, stop Mango, move `data/mango.db` somewhere safe along with
+any `mango.db-wal` and `mango.db-shm` next to it, copy the backup to `data/mango.db`, and start
+Mango again.
+
 ## Paper trading with Alpaca
 
 This is optional. With it, stocks and options use Alpaca's prices and trade in your Alpaca
