@@ -70,7 +70,8 @@ from .rfq import Rfq, RfqDesk, RfqRefused, RfqRequest, UnknownRfq
 from .risk import RiskLimits, Usage
 from .store import Store
 from .stress import SCENARIOS, Shock, StressResult
-from .trades import ClosedTrade, TradeStats
+from .trades import ClosedTrade, TradeStats, breakdown
+from .trades import Group as TradeGroup
 from .trades import stats as trade_stats
 from .value_at_risk import ValueAtRisk
 from .venues.simulated import SimulatedVenue
@@ -844,6 +845,11 @@ def create_app(
             raise HTTPException(409, str(refused)) from None
         await publish()
         return entry
+
+    @app.get("/api/trade-groups")
+    async def trade_groups() -> list[TradeGroup]:
+        """How closed trades have done by product, direction and holding time."""
+        return breakdown(engine.closed_trades(), engine.instruments)
 
     @app.get("/api/backups")
     async def backups() -> Backups | None:

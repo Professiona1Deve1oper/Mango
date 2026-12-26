@@ -248,6 +248,13 @@ export interface TradeStats {
   profit_factor: Decimal | null;
   best: Decimal | null;
   worst: Decimal | null;
+  total: Decimal;
+}
+
+export interface TradeGroup {
+  by: string;
+  name: string;
+  stats: TradeStats;
 }
 
 export interface Alert {

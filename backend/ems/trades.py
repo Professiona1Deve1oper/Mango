@@ -4,12 +4,12 @@ Adding to a position or closing part of it belongs to the same trade. Results
 include fees and interest, and come from the ledger like positions do.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from .domain import ZERO, Fill, Settlement
+from .domain import ZERO, AssetClass, Fill, Instrument, Settlement
 from .positions import Position
 
 
@@ -33,6 +33,24 @@ class TradeStats:
     profit_factor: Decimal | None  # money won for each dollar lost
     best: Decimal | None
     worst: Decimal | None
+    total: Decimal
+
+
+@dataclass(frozen=True)
+class Group:
+    """How closed trades with something in common have done."""
+
+    by: str  # what they have in common
+    name: str
+    stats: TradeStats
+
+
+HELD_FOR = (
+    (timedelta(hours=1), "Under an hour"),
+    (timedelta(days=1), "Under a day"),
+    (timedelta(days=7), "Under a week"),
+    (timedelta.max, "A week or more"),
+)
 
 
 @dataclass
@@ -104,4 +122,27 @@ def stats(trades: Iterable[ClosedTrade]) -> TradeStats:
         profit_factor=sum(wins) / -sum(losses) if losses else None,
         best=max(results, default=None),
         worst=min(results, default=None),
+        total=sum(results, ZERO),
     )
+
+
+def breakdown(
+    trades: list[ClosedTrade], instruments: Mapping[str, Instrument]
+) -> list[Group]:
+    """Trades grouped by product, direction and how long they were held. Every trade is
+    in one group of each kind, and those without trades are left out."""
+    kinds: dict[str, tuple[Iterable[str], Callable[[ClosedTrade], str]]] = {
+        "Product": (AssetClass, lambda t: instruments[t.symbol].asset_class),
+        "Direction": (("Long", "Short"), lambda t: "Long" if t.quantity > 0 else "Short"),
+        "Held for": (
+            [name for _, name in HELD_FOR],
+            lambda t: next(n for most, n in HELD_FOR if t.closed_at - t.opened_at < most),
+        ),
+    }
+    groups = []
+    for by, (names, name_of) in kinds.items():
+        found: dict[str, list[ClosedTrade]] = {}
+        for t in trades:
+            found.setdefault(name_of(t), []).append(t)
+        groups += [Group(by, str(n), stats(found[n])) for n in names if n in found]
+    return groups

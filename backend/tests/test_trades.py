@@ -1,8 +1,11 @@
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
+from fastapi.testclient import TestClient
 
 from ems import trades
+from ems.app import create_app
 from ems.domain import AssetClass
 from ems.store import Store
 from tests.conftest import Desk
@@ -104,3 +107,38 @@ def test_trades_add_up_to_the_result(desk, asset):
     desk.send("SELL", lot * 10, symbol)
     view = desk.position(symbol)
     assert closed(desk)[0].pnl == view.realized + view.carry - view.commission != 0
+
+
+def test_trades_grouped_by_what_they_have_in_common(desk):
+    start = datetime(2026, 12, 14, tzinfo=UTC)
+    es = desk.symbol("ES")
+
+    def trade(symbol, quantity, pnl, **held):
+        return trades.ClosedTrade(symbol, D(quantity), start, start + timedelta(**held), D(pnl))
+
+    groups = trades.breakdown(
+        [trade("AAPL", 5, 10, minutes=59), trade("AAPL", -5, -4, hours=1), trade(es, 1, 6, days=1),
+         trade(es, 1, 0, days=30)],
+        desk.instruments,
+    )  # fmt: skip
+    assert [(g.by, g.name, g.stats.trades, g.stats.total) for g in groups] == [
+        ("Product", "EQUITY", 2, 6), ("Product", "FUTURE", 2, 6),
+        ("Direction", "Long", 3, 16), ("Direction", "Short", 1, -4),
+        ("Held for", "Under an hour", 1, 10), ("Held for", "Under a day", 1, -4),
+        ("Held for", "Under a week", 1, 6), ("Held for", "A week or more", 1, 0),
+    ]  # fmt: skip
+    assert trades.breakdown([], desk.instruments) == []
+
+
+def test_old_trades_are_grouped_after_a_restart(tmp_path):
+    store = Store(tmp_path / "x.db")
+    desk = Desk(store)
+    at(desk, 100)
+    desk.send("BUY", 100, "AAPL")
+    desk.send("SELL", 100, "AAPL")
+    app = create_app(seed=1, store=store)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        groups = client.get("/api/trade-groups").json()
+    assert [(g["name"], g["stats"]["trades"]) for g in groups] == [
+        ("EQUITY", 1), ("Long", 1), ("Under an hour", 1),
+    ]  # fmt: skip

@@ -1,7 +1,8 @@
-import { type PointerEvent, useState } from "react";
-import type { ClosedTrade, Day, Instrument, Snapshot } from "./api";
+import { Fragment, type PointerEvent, useEffect, useState } from "react";
+import { type ClosedTrade, type Day, get, type Instrument, type Snapshot, type TradeGroup } from "./api";
 import { day, money, number, pnl, quantity, time, tone } from "./format";
 import { Calendar } from "./Calendar";
+import { TABS } from "./Market";
 import { Products } from "./Products";
 import { useWidth } from "./useWidth";
 
@@ -33,6 +34,7 @@ export function Performance({ snapshot, instruments }: { snapshot: Snapshot; ins
       <Calendar days={days} />
       <h3>By day</h3>
       <Days rows={days} />
+      <Groups trades={s.trades} />
       <h3>Closed trades</h3>
       <Trades rows={closed_trades} />
     </div>
@@ -107,6 +109,50 @@ function TotalChart({ days }: { days: Day[] }) {
         </div>
       )}
     </figure>
+  );
+}
+
+/** Which kinds of trade have made money. `trades` is how many have closed. */
+function Groups({ trades }: { trades: number }) {
+  const [groups, setGroups] = useState<TradeGroup[]>([]);
+  useEffect(() => {
+    if (!trades) return setGroups([]);
+    let stale = false;
+    get<TradeGroup[]>("/api/trade-groups").then((g) => !stale && setGroups(g)).catch(() => {}); // the next trade tries again
+    return () => {
+      stale = true;
+    };
+  }, [trades]);
+  if (!groups.length) return null;
+  const nameOf = (g: TradeGroup) => TABS.find((t) => t.id === g.name)?.label ?? g.name;
+  return (
+    <>
+      <h3>What has worked</h3>
+      <table>
+        <thead>
+          <tr>
+            <th className="text">Closed trades by</th><th>Trades</th><th>Won</th><th>Average win</th><th>Average loss</th>
+            <th title="Above $1.00 makes money overall">Won per $1 lost</th><th>Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g, n) => (
+            <Fragment key={`${g.by} ${g.name}`}>
+              {g.by !== groups[n - 1]?.by && <tr><td className="text muted" colSpan={7}>{g.by}</td></tr>}
+              <tr>
+                <td className="text"><strong>{nameOf(g)}</strong></td>
+                <td>{number(g.stats.trades)}</td>
+                <td>{number((g.stats.winners / g.stats.trades) * 100)}%</td>
+                <td>{g.stats.average_win && money(g.stats.average_win, 2)}</td>
+                <td>{g.stats.average_loss && money(g.stats.average_loss, 2)}</td>
+                <td>{g.stats.profit_factor && money(g.stats.profit_factor, 2)}</td>
+                <td className={tone(g.stats.total)}><strong>{pnl(g.stats.total)}</strong></td>
+              </tr>
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
