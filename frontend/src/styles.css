@@ -288,3 +288,4 @@ kbd { padding: 1px 6px; font: inherit; background: var(--raised); border: 1px so
 .basket form { display: flex; gap: 8px; }
 .basket form input { width: 180px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
 .chip { display: inline-flex; gap: 2px; }
+.shock input.name:not([type="checkbox"]) { width: 180px; }

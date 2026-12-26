@@ -147,6 +147,7 @@ class Snapshot:
     limits: RiskLimits
     usage: Usage
     stress: list[StressResult]
+    own_scenarios: list[str]  # those in `stress` that the user added
     closed_trades: list[ClosedTrade]  # newest first
     trade_stats: TradeStats
     days: list[Day]  # newest first; the first is today so far
@@ -175,6 +176,11 @@ class SavedBasket(BaseModel):
 
     name: Name
     text: Annotated[str, Field(min_length=1, max_length=50_000)]
+
+
+class SavedScenario(BaseModel):
+    name: Name
+    shock: Shock
 
 
 class Watch(BaseModel):
@@ -312,6 +318,7 @@ class Simulation:
         self.alerts = AlertBook(self.store)
         self.rfqs = RfqDesk(self.engine, seed)
         self.baskets = Saved(self.store, "baskets", str)
+        self.scenarios = Saved(self.store, "scenarios", Shock)
         self.watchlist: list[str] = json.loads(self.store.get("watchlist") or "[]")
         # Mid prices for the chart, as (milliseconds, price). Those for longer charts are
         # further apart, and kept in the store.
@@ -577,7 +584,8 @@ class Simulation:
             rfqs=self.rfqs.recent(),
             limits=e.limits,
             usage=e.risk_usage(),
-            stress=[e.stress(name, shock) for name, shock in SCENARIOS.items()],
+            stress=[e.stress(name, shock) for name, shock in {**SCENARIOS, **self.scenarios.items}.items()],
+            own_scenarios=list(self.scenarios.items),
             closed_trades=closed[: -HISTORY - 1 : -1],
             trade_stats=trade_stats(closed),
             days=self._days(account),
@@ -942,6 +950,22 @@ def create_app(
     @app.post("/api/stress")
     async def custom_stress(shock: Shock) -> StressResult:
         return engine.stress("Custom", shock)
+
+    @app.put("/api/scenarios", status_code=204)
+    async def save_scenario(scenario: SavedScenario) -> None:
+        """Keep a stress test among the others. It replaces one with the same name."""
+        if scenario.name in SCENARIOS:
+            raise HTTPException(409, "That name is taken by one of Mango's own")
+        try:
+            simulation.scenarios.put(scenario.name, scenario.shock)
+        except TooMany as reason:
+            raise HTTPException(409, str(reason)) from None
+        await publish()
+
+    @app.delete("/api/scenarios", status_code=204)
+    async def remove_scenario(name: str) -> None:
+        simulation.scenarios.remove(name)
+        await publish()
 
     @app.post("/api/kill-switch", status_code=204)
     async def kill_switch(body: KillSwitch) -> None:

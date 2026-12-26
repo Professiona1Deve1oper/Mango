@@ -388,6 +388,8 @@ export interface Snapshot {
   limits: RiskLimits;
   usage: Usage;
   stress: StressResult[];
+  /** The names of those in `stress` that the user added. */
+  own_scenarios: string[];
   closed_trades: ClosedTrade[];
   trade_stats: TradeStats;
   days: Day[];

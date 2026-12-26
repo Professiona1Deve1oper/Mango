@@ -42,3 +42,27 @@ def test_baskets_through_the_api():
         assert len(c.get("/api/baskets").json()) == 1
         assert c.delete("/api/baskets", params={"name": "Tech / big"}).status_code == 204
         assert c.get("/api/baskets").json() == []
+
+
+def test_own_stress_scenarios(tmp_path):
+    path = tmp_path / "x.db"
+    own = {"name": "Bad week", "shock": {"stocks_pct": -7, "yields_bp": 40}}
+
+    def names(c):
+        return [r["name"] for r in c.get("/api/snapshot").json()["stress"]]
+
+    with client(Store(path)) as c:
+        before = names(c)
+        assert c.put("/api/scenarios", json={**own, "name": "Crisis"}).status_code == 409
+        assert c.put("/api/scenarios", json={**own, "shock": {"stocks_pct": -99}}).status_code == 422
+        assert c.put("/api/scenarios", json=own).status_code == 204
+        c.post("/api/orders", json={"client_order_id": "a", "symbol": "AAPL", "side": "BUY",
+                                    "type": "MARKET", "quantity": "100"})  # fmt: skip
+        found = c.get("/api/snapshot").json()
+        assert found["own_scenarios"] == ["Bad week"]
+        assert found["stress"][-1]["shock"]["stocks_pct"] == -7
+        assert float(found["stress"][-1]["total"]) < 0
+    with client(Store(path)) as c:
+        assert names(c) == [*before, "Bad week"]
+        assert c.delete("/api/scenarios", params={"name": "Bad week"}).status_code == 204
+        assert names(c) == before
