@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from . import analytics as an
-from . import dates, interest, margin, risk, stress
+from . import dates, interest, margin, risk, stress, value_at_risk
 from .domain import (
     ZERO,
     AmendRequest,
@@ -472,6 +472,9 @@ class Engine:
 
     def stress(self, name: str, shock: stress.Shock) -> stress.StressResult:
         return stress.run(name, shock, self.positions.values(), self.quotes, self.analytics)
+
+    def value_at_risk(self) -> value_at_risk.ValueAtRisk:
+        return value_at_risk.run(self.positions.values(), self.quotes, self.analytics)
 
     def open_orders(self) -> list[Order]:
         return list(self._open.values())

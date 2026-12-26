@@ -142,6 +142,8 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .spread dt { color: var(--muted); }
 .spread dd { margin: 0; font-variant-numeric: tabular-nums; }
 .spread p { margin: 0; width: 100%; }
+.at-risk { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.at-risk h3 { font-size: 14px; margin: 0; padding: 12px 16px 0; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 progress { appearance: none; width: 90px; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); vertical-align: middle; margin-right: 6px; }
 progress::-webkit-progress-bar { background: var(--line); }

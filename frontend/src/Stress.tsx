@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
-import { post, type Shock, type StressResult } from "./api";
+import { type Position, post, type Shock, type StressResult } from "./api";
 import { money, number, tone } from "./format";
 import { TABS } from "./Market";
+import { ValueAtRisk } from "./ValueAtRisk";
 
 const PARTS: [keyof Shock, string, string][] = [
   ["stocks_pct", "Stocks", "%"],
@@ -17,7 +18,7 @@ const describe = (shock: Shock) =>
     .map(([key, label, unit]) => `${label} ${shock[key] > 0 ? "+" : ""}${number(shock[key], 2, 0)}${unit}`)
     .join(", ");
 
-export function Stress({ results }: { results: StressResult[] }) {
+export function Stress({ results, positions }: { results: StressResult[]; positions: Position[] }) {
   const [custom, setCustom] = useState<StressResult>();
   const [inputs, setInputs] = useState<Partial<Record<keyof Shock, string>>>({});
   const [error, setError] = useState<string>();
@@ -35,6 +36,7 @@ export function Stress({ results }: { results: StressResult[] }) {
 
   return (
     <>
+      <ValueAtRisk held={positions.filter((p) => Number(p.quantity)).map((p) => `${p.symbol} ${p.quantity}`).join()} />
       <form className="amend shock" onSubmit={run}>
         <strong>Try your own</strong>
         {PARTS.map(([key, label, unit]) => (

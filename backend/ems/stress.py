@@ -90,6 +90,21 @@ def _shocked_price(
     raise ValueError(f"No stress model for {i.symbol}")
 
 
+def change(
+    p: Position,
+    shock: Shock,
+    quotes: Mapping[str, Quote],
+    analytics: Mapping[str, an.Analytics],
+) -> Decimal:
+    """What the shock would add to a position's result, in USD."""
+    i = p.instrument
+    price = Decimal(_shocked_price(i, shock, quotes, analytics))
+    fx = an.usd_rate(i.currency, quotes)
+    if i.currency != "USD":
+        fx /= Decimal(1 + shock.dollar_pct / 100)
+    return (p.unrealized(price) - p.unrealized(quotes[i.symbol].mid)) * fx
+
+
 def run(
     name: str,
     shock: Shock,
@@ -98,15 +113,9 @@ def run(
     analytics: Mapping[str, an.Analytics],
 ) -> StressResult:
     by_asset: dict[AssetClass, Decimal] = {}
-    dollar = Decimal(1 + shock.dollar_pct / 100)
     for p in positions:
         if not p.quantity:
             continue
-        i = p.instrument
-        price = Decimal(_shocked_price(i, shock, quotes, analytics))
-        fx = an.usd_rate(i.currency, quotes)
-        if i.currency != "USD":
-            fx /= dollar
-        change = (p.unrealized(price) - p.unrealized(quotes[i.symbol].mid)) * fx
-        by_asset[i.asset_class] = by_asset.get(i.asset_class, ZERO) + change
+        asset = p.instrument.asset_class
+        by_asset[asset] = by_asset.get(asset, ZERO) + change(p, shock, quotes, analytics)
     return StressResult(name, shock, sum(by_asset.values(), ZERO), by_asset)

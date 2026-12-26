@@ -36,7 +36,7 @@ simulated money.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
   interest, and borrowing from the broker costs it.
 - **Risk:** limits checked before every order, a daily loss limit that then only lets you close
-  positions, stress tests, and suggested futures trades to
+  positions, value at risk, stress tests, and suggested futures trades to
   hedge the book's stock delta and DV01.
 - **Results:** P&L by position, product and day, a chart of the total, statistics on closed
   trades such as the share that won, and CSV downloads.
@@ -169,6 +169,8 @@ Conventions worth knowing:
 
 ## Current limits
 
+- Value at risk uses typical price swings set in `value_at_risk.py`, not measured ones, even
+  with real prices.
 - The two sides of an option spread are separate orders, so one can fill without the other.
   Until the bought side has filled, the sold side needs margin as if it stood alone.
 - There is no login. The server only listens on your own machine, and refuses requests

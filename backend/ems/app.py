@@ -65,6 +65,7 @@ from .store import Store
 from .stress import SCENARIOS, Shock, StressResult
 from .trades import ClosedTrade, TradeStats
 from .trades import stats as trade_stats
+from .value_at_risk import ValueAtRisk
 from .venues.simulated import SimulatedVenue
 
 log = logging.getLogger(__name__)
@@ -675,6 +676,10 @@ def create_app(
         engine.set_limits(limits)
         simulation.check_loss()
         await publish()
+
+    @app.get("/api/value-at-risk")
+    async def value_at_risk() -> ValueAtRisk:
+        return engine.value_at_risk()
 
     @app.post("/api/stress")
     async def custom_stress(shock: Shock) -> StressResult:

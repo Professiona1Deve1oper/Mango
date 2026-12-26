@@ -6,7 +6,7 @@ export type OrderType = "MARKET" | "LIMIT" | "STOP";
 export type TimeInForce = "GTC" | "DAY" | "IOC" | "FOK";
 
 /** A decimal sent as a string, so no precision is lost on the way. */
-type Decimal = string;
+export type Decimal = string;
 
 export interface Instrument {
   symbol: string;
@@ -371,18 +371,21 @@ function errorText(body: unknown, status: number): string {
   return `The server answered with error ${status}`;
 }
 
+export const get = <T,>(path: string) => send<T>("GET", path);
 export const post = <T,>(path: string, body: unknown = {}) => send<T>("POST", path, body);
 export const put = <T,>(path: string, body: unknown) => send<T>("PUT", path, body);
 
 export const remove = (path: string) => send<null>("DELETE", path, {});
 
-async function send<T>(method: string, path: string, body: unknown): Promise<T> {
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      ...(body !== undefined && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
     });
   } catch {
     throw new Error("Could not reach the server");
