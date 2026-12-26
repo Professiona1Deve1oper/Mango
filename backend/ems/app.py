@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
-from . import dates
+from . import dates, statement
 from .alerts import Alert, AlertBook, AlertRefused, AlertRequest
 from .algos import (
     Algo,
@@ -589,6 +590,14 @@ def create_app(
             body, media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )  # fmt: skip
+
+    @app.get("/statement/{day}", response_class=HTMLResponse)
+    async def day_statement(day: date) -> str:
+        days = simulation.snapshot().days
+        found = next((d for d in days if d.date == day), None)
+        if found is None:
+            raise HTTPException(404, "There is no record of that day")
+        return statement.render(engine, found, simulated=broker is None)
 
     @app.post("/api/orders")
     async def submit(request: OrderRequest) -> Order:

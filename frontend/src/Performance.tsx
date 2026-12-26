@@ -142,7 +142,7 @@ function Days({ rows }: { rows: Day[] }) {
       <thead>
         <tr>
           <th className="text">Day</th><th>Result</th><th className="text" aria-hidden />
-          <th>Price gains</th><th>Interest</th><th>Fees</th><th>Total so far</th>
+          <th>Price gains</th><th>Interest</th><th>Fees</th><th>Total so far</th><th />
         </tr>
       </thead>
       <tbody>
@@ -163,6 +163,7 @@ function Days({ rows }: { rows: Day[] }) {
               <td>{pnl(d.interest)}</td>
               <td>{money(d.commission, 2)}</td>
               <td className={tone(d.total)}>{pnl(d.total)}</td>
+              <td><a className="action" href={`/statement/${d.date}`} target="_blank" rel="noopener">Statement</a></td>
             </tr>
           );
         })}

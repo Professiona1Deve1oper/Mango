@@ -80,7 +80,11 @@ def roll_back(d: date) -> date:
 
 def trade_date() -> date:
     """Today in New York, or the next trading day when the market is closed."""
-    d = datetime.now(NEW_YORK).date()
+    return trade_date_at(datetime.now(NEW_YORK))
+
+
+def trade_date_at(moment: datetime) -> date:
+    d = moment.astimezone(NEW_YORK).date()
     while not is_trading_day(d):
         d += timedelta(days=1)
     return d
