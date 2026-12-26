@@ -1,6 +1,7 @@
 import { type FormEvent, type PointerEvent, useEffect, useState } from "react";
 import { type Alert, type Fill, type Instrument, post, remove } from "./api";
 import { price, quantity, sideLabel, snapToTick, time } from "./format";
+import { movingAverage } from "./smooth";
 import { Star } from "./Star";
 import { useWidth } from "./useWidth";
 
@@ -9,15 +10,16 @@ type Point = [at: number, value: number];
 const H = 150;
 const PAD = { left: 70, right: 70, top: 10, bottom: 24 };
 const HOUR = 3_600_000;
-/** `spacing` is how often the server keeps a point. */
+/** `spacing` is how often the server keeps a point, and `smooth` how many the average line covers. */
 const SPANS = {
-  hour: { label: "1 hour", length: HOUR, spacing: 2000 },
-  day: { label: "1 day", length: 24 * HOUR, spacing: 300_000 },
-  week: { label: "1 week", length: 7 * 24 * HOUR, spacing: 300_000 },
+  hour: { label: "1 hour", length: HOUR, spacing: 2000, smooth: 150, covers: "5 minutes" },
+  day: { label: "1 day", length: 24 * HOUR, spacing: 300_000, smooth: 12, covers: "hour" },
+  week: { label: "1 week", length: 7 * 24 * HOUR, spacing: 300_000, smooth: 72, covers: "6 hours" },
 };
 type Span = keyof typeof SPANS;
 /** Mango was closed for longer gaps than this, so no line is drawn across them. */
 const GAP = 900_000;
+const SMOOTH = "mango-average-line";
 
 interface Props {
   instrument: Instrument;
@@ -33,15 +35,30 @@ interface Props {
 
 export function PriceChart(props: Props) {
   const [span, setSpan] = useState<Span>("hour");
-  return <Chart key={`${props.instrument.symbol} ${span}`} {...props} span={span} onSpan={setSpan} />;
+  const [smooth, setSmooth] = useState(() => localStorage.getItem(SMOOTH) !== null);
+
+  function onSmooth() {
+    if (smooth) localStorage.removeItem(SMOOTH);
+    else localStorage.setItem(SMOOTH, "yes");
+    setSmooth(!smooth);
+  }
+
+  return <Chart key={`${props.instrument.symbol} ${span}`} {...props} span={span} onSpan={setSpan}
+    smooth={smooth} onSmooth={onSmooth} />;
 }
 
-function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSpan }: Props & {
+interface Look {
   span: Span;
   onSpan: (span: Span) => void;
-}) {
+  /** Whether to draw the average line. */
+  smooth: boolean;
+  onSmooth: () => void;
+}
+
+function Chart({ instrument: i, mid, average, fills, watched, alerts, ...look }: Props & Look) {
+  const { span, smooth } = look;
   const [figure, W] = useWidth();
-  const { length, spacing } = SPANS[span];
+  const { length, spacing, covers } = SPANS[span];
   const [recorded, setPoints] = useState<Point[]>([]);
   const [hover, setHover] = useState<number>();
 
@@ -74,7 +91,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
   if (points.length < 3) {
     return (
       <figure ref={figure}>
-        <Caption text={name} instrument={i} watched={watched} alerts={alerts} span={span} onSpan={onSpan} />
+        <Caption text={name} instrument={i} watched={watched} alerts={alerts} {...look} />
         <p className="empty" style={{ height: H }}>Collecting prices…</p>
       </figure>
     );
@@ -103,6 +120,9 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
   const x = (at: number) => PAD.left + ((at - start) / (end - start)) * (W - PAD.left - PAD.right);
   const y = (v: number) => PAD.top + ((high - v) / (high - low)) * (H - PAD.top - PAD.bottom);
   const last = points.at(-1)!;
+  const smoothed = smooth ? movingAverage(recorded, SPANS[span].smooth) : [];
+  const path = (of: Point[]) =>
+    of.map(([at, v], n) => `${n && at - of[n - 1]![0] < GAP ? "L" : "M"}${x(at)},${y(v)}`).join("");
   const active = hover === undefined ? undefined : points[Math.min(hover, points.length - 1)]!;
 
   const nearest = (at: number) => {
@@ -110,6 +130,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
     if (next <= 0) return next === 0 ? 0 : points.length - 1;
     return at - points[next - 1]![0] < points[next]![0] - at ? next - 1 : next;
   };
+  const activeSmooth = active && smoothed.find(([at]) => at === active[0]);
   const nearby = active
     ? trades.filter((t) => points[nearest(t.at)] === active || Math.abs(x(t.at) - x(active[0])) < 7)
     : [];
@@ -126,7 +147,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
 
   return (
     <figure ref={figure}>
-      <Caption text={caption} instrument={i} watched={watched} alerts={alerts} span={span} onSpan={onSpan} />
+      <Caption text={caption} instrument={i} watched={watched} alerts={alerts} {...look} />
       <svg width={W} height={H} onPointerMove={track} onPointerLeave={() => setHover(undefined)}
         role="img" aria-label={`${caption}. Now ${price(last[1], i)}.`}>
         {[0.1, 0.5, 0.9].map((share) => {
@@ -146,8 +167,8 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
             <text x={W - PAD.right + 8} y={averageLabelY + 4}>Avg cost</text>
           </>
         )}
-        <path className="line" d={points.map(([at, v], n) =>
-          `${n && at - points[n - 1]![0] < GAP ? "L" : "M"}${x(at)},${y(v)}`).join("")} />
+        <path className="line" d={path(points)} />
+        {smoothed.length > 1 && <path className="line smooth" d={path(smoothed)} />}
         {trades.map((t) => (
           // Points up for a buy and down for a sell, with the tip at the price.
           <path key={t.id} className={`trade ${t.side.toLowerCase()}`}
@@ -162,6 +183,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSp
       {active && (
         <div className="tip" style={{ top: 8, ...(x(active[0]) > W / 2 ? { right: W - x(active[0]) + 24 } : { left: x(active[0]) + 24 }) }}>
           <strong>{price(active[1], i)}</strong> {moment(active[0], span)}
+          {activeSmooth && <div>{price(activeSmooth[1], i)} average, last {covers}</div>}
           {nearby.map((t) => (
             <div key={t.id}>{sideLabel(t.side, i)} {quantity(t.quantity)} at {price(t.price, i)}</div>
           ))}
@@ -201,9 +223,7 @@ function moment(at: number, span: Span) {
   return date.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-function Caption({ text, instrument: i, watched, alerts, span, onSpan }: {
-  span: Span;
-  onSpan: (span: Span) => void;
+function Caption({ text, instrument: i, watched, alerts, span, onSpan, smooth, onSmooth }: Look & {
   text: string;
   instrument: Instrument;
   watched: boolean;
@@ -232,6 +252,10 @@ function Caption({ text, instrument: i, watched, alerts, span, onSpan }: {
             <button key={s} aria-pressed={s === span} onClick={() => onSpan(s)}>{SPANS[s].label}</button>
           ))}
         </span>
+        <button className="smooth-switch" aria-pressed={smooth} onClick={onSmooth}
+          title={`The average price of the last ${SPANS[span].covers}. It appears once there are that many prices.`}>
+          <i /> Average
+        </button>
         {alerts.map((a) => (
           <button key={a.id} className="action" title="Remove this alert"
             aria-label={`Remove alert at ${price(a.price, i)}`}

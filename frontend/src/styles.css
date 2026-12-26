@@ -10,6 +10,7 @@
   --gain: #4cc38a;
   --loss: #ff7b81;
   --mango: #f5b83d;
+  --smooth: #d55fa8;
   color: var(--text);
   background: var(--page);
   font: 13px/1.4 system-ui, sans-serif;
@@ -262,3 +263,9 @@ progress::-moz-progress-bar { background: var(--text); }
 .legend i { width: 18px; border-top: 2px solid var(--buy); }
 .legend i.today { border-top: 2px dashed var(--muted); }
 .what-if figcaption { white-space: normal; }
+.charts .line.smooth { stroke: var(--smooth); stroke-width: 1.5; }
+.smooth-switch { margin-right: 8px; color: var(--muted); }
+.smooth-switch:hover, .smooth-switch[aria-pressed="true"] { color: var(--text); }
+.smooth-switch[aria-pressed="true"] { font-weight: 600; }
+.smooth-switch i { display: inline-block; width: 14px; margin-right: 4px; vertical-align: middle; border-top: 2px solid currentColor; }
+.smooth-switch[aria-pressed="true"] i { border-color: var(--smooth); }

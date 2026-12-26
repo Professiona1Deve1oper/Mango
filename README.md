@@ -50,6 +50,8 @@ simulated money.
   positions, value at risk, stress tests (including short and long yields moving apart), rate risk by maturity, and suggested futures trades to
   hedge the book's stock delta and DV01. Shares and options on the same stock are also added
   up, to show what a move in the price, a move in volatility or a day passing would do, with a chart of the result at any price and date.
+- **Charts:** prices over an hour, a day or a week with your trades and average cost marked, and an average line to
+  show the direction.
 - **Results:** P&L by position, product and day, a chart of the total, a calendar of good and bad days, statistics on closed
   trades such as the share that won, which products, directions and holding times worked, notes on why you made each trade, a statement for each day to print or
   save as PDF, a search through all orders and fills, with
