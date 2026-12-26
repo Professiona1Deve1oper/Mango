@@ -189,6 +189,17 @@ export interface Shock {
   dollar_pct: number;
 }
 
+/** Something that will happen to a position by itself. */
+export interface Upcoming {
+  symbol: string;
+  quantity: Decimal;
+  date: string;
+  kind: Settlement["kind"];
+  text: string;
+  /** In USD, negative if paid out, where it is known. */
+  cash: Decimal | null;
+}
+
 export interface StressResult {
   name: string;
   shock: Shock;
@@ -318,6 +329,7 @@ export interface Snapshot {
   transfers: Transfer[];
   cash_interest: CashInterest[];
   settlements: Settlement[];
+  upcoming: Upcoming[];
   algos: AlgoView[];
   alerts: Alert[];
   rfqs: Rfq[];

@@ -54,6 +54,7 @@ from .engine import (
     PositionView,
     TransferRefused,
     UnknownOrder,
+    Upcoming,
 )
 from .instruments import OPTION_STRIKE_STEP, build_catalog
 from .local_only import LocalOnly
@@ -121,6 +122,7 @@ class Snapshot:
     transfers: list[Transfer]
     cash_interest: list[CashInterest]
     settlements: list[Settlement]
+    upcoming: list[Upcoming]
     algos: list[AlgoView]
     alerts: list[Alert]
     rfqs: list[Rfq]
@@ -436,6 +438,7 @@ class Simulation:
             transfers=e.transfers[: -HISTORY - 1 : -1],
             cash_interest=e.cash_interest[: -HISTORY - 1 : -1],
             settlements=e.settlements[: -HISTORY - 1 : -1],
+            upcoming=e.upcoming(),
             algos=self.algos.views(HISTORY),
             alerts=self.alerts.alerts[::-1],
             rfqs=self.rfqs.recent(),

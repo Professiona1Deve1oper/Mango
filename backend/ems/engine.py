@@ -97,6 +97,18 @@ class Account:
     repo_lent: Decimal
 
 
+@dataclass(frozen=True)
+class Upcoming:
+    """Something that will happen to a position by itself."""
+
+    symbol: str
+    quantity: Decimal
+    date: date
+    kind: SettlementKind
+    text: str
+    cash: Decimal | None = None  # in USD, negative if paid out, where it is known
+
+
 class Engine:
     def __init__(
         self,
@@ -746,15 +758,11 @@ class Engine:
             return
 
         elif i.asset_class is AssetClass.OPTION:
-            spot = self.quotes[i.underlying].mid
-            is_call = i.right == "C"
-            in_the_money = spot - i.strike if is_call else i.strike - spot
-            if in_the_money < Decimal("0.01"):
+            outcome = self._exercise(position)
+            if outcome is None:
                 yield settlement(SettlementKind.EXPIRY, "Expired worthless", price=ZERO)
                 return
-            kind = SettlementKind.EXERCISE if held > 0 else SettlementKind.ASSIGNMENT
-            side = Side.BUY if (held > 0) == is_call else Side.SELL
-            shares = abs(held) * i.multiplier
+            kind, side, shares = outcome
             verb = "bought" if side is Side.BUY else "sold"
             # The premium is written off here, and its value moves into the
             # shares, which trade at the strike.
@@ -776,6 +784,51 @@ class Engine:
         else:
             last = self.quotes[i.symbol].mid
             yield settlement(SettlementKind.EXPIRY, f"Settled at {last:f}", price=last)
+
+    def upcoming(self) -> list[Upcoming]:
+        """What will happen by itself to the positions held now, soonest first."""
+        found = []
+        for symbol, position in self.positions.items():
+            if position.quantity:
+                found += self._upcoming(symbol, position)
+        return sorted(found, key=lambda u: (u.date, u.symbol))
+
+    def _upcoming(self, symbol: str, p: Position) -> Iterator[Upcoming]:
+        i, held = p.instrument, p.quantity
+        kinds = SettlementKind
+        if i.asset_class is AssetClass.BOND:
+            settled = dates.add_settlement_days(self.date, 1)
+            paid = next(iter(an.pricing.coupon_dates(i.maturity, settled, i.maturity)), None)
+            if paid:
+                yield Upcoming(symbol, held, paid, kinds.COUPON, "", round(held * i.coupon / 200, 2))
+            yield Upcoming(symbol, held, i.maturity, kinds.MATURITY, "Repaid at face value", held)
+        elif i.asset_class is AssetClass.REPO:
+            interest = round(-held * p.average_price * i.multiplier, 2)
+            text = "You repay the cash" if held > 0 else "Your cash comes back"
+            yield Upcoming(symbol, held, i.end_date, kinds.REPO_END, text, interest - held)
+        elif i.asset_class is AssetClass.OPTION:
+            if outcome := self._exercise(p):
+                kind, side, shares = outcome
+                verb = "buy" if side is Side.BUY else "sell"
+                text = f"At today's price you {verb} {shares:f} {i.underlying} at {i.strike:f}"
+                paid = -side.sign * shares * i.strike
+                yield Upcoming(symbol, held, i.expiry, kind, text, paid)
+            else:
+                text = "Worthless at today's price"
+                yield Upcoming(symbol, held, i.expiry, kinds.EXPIRY, text)
+        elif i.expiry:
+            yield Upcoming(symbol, held, i.expiry, kinds.EXPIRY, "Settles in cash at the last price")
+
+    def _exercise(self, p: Position) -> tuple[SettlementKind, Side, Decimal] | None:
+        """What an option turns into if it expires now: the kind of event, and the
+        side and number of shares traded. None if it is worthless."""
+        i, spot = p.instrument, self.quotes[p.instrument.underlying].mid
+        is_call = i.right == "C"
+        if (spot - i.strike if is_call else i.strike - spot) < Decimal("0.01"):
+            return None
+        kind = SettlementKind.EXERCISE if p.quantity > 0 else SettlementKind.ASSIGNMENT
+        side = Side.BUY if (p.quantity > 0) == is_call else Side.SELL
+        return kind, side, abs(p.quantity) * i.multiplier
 
     # --- Venue reports ---
 
