@@ -39,11 +39,21 @@ interface Result {
   text: string;
 }
 
+/** What an earlier order asked for, to start from. */
+export interface Terms {
+  type: OrderType;
+  /** Its limit, as a price or a yield, or its stop. */
+  level: string;
+  byYield: boolean;
+  timeInForce: TimeInForce;
+}
+
 interface Props {
   instrument: Instrument;
   row: MarketRow;
   initialSide: Side;
   initialQuantity?: string;
+  initialTerms?: Terms;
   focus?: boolean;
   rfqs: Rfq[];
   orders: Order[];
@@ -57,12 +67,12 @@ interface Props {
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, orders, held, mids, available, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, initialTerms, focus, rfqs, orders, held, mids, available, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
-  const [type, setType] = useState<OrderType>("MARKET");
+  const [type, setType] = useState<OrderType>(initialTerms?.type ?? "MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
-  const [level, setLevel] = useState("");
-  const [byYield, setByYield] = useState(false);
+  const [level, setLevel] = useState(initialTerms?.level ?? "");
+  const [byYield, setByYield] = useState(initialTerms?.byYield ?? false);
   const [strategy, setStrategy] = useState<TicketStrategy>("NONE");
   const [minutes, setMinutes] = useState("10");
   const [slices, setSlices] = useState("10");
@@ -72,7 +82,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [exit, setExit] = useExitDraft();
   const [worth, setWorth] = useState("");
   const [mostToLose, setMostToLose] = useState("");
-  const [tif, setTif] = useState<TimeInForce>("GTC");
+  const [tif, setTif] = useState<TimeInForce>(initialTerms?.timeInForce ?? "GTC");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | Order>();
   const [rfqId, setRfqId] = useState<string>();

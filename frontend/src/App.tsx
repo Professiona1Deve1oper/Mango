@@ -5,12 +5,13 @@ import { day, money, pnl, tone } from "./format";
 import { Market, type MarketTab } from "./Market";
 import { Notices } from "./Notices";
 import { Search } from "./Search";
-import { Ticket } from "./Ticket";
+import { type Terms, Ticket } from "./Ticket";
 
 interface Pick {
   symbol: string;
   side: Side;
   quantity?: string;
+  terms?: Terms;
   /** Go straight to the quantity box, for keyboard use. */
   focus?: boolean;
   /** Changes on every pick, so the ticket starts afresh. */
@@ -25,8 +26,8 @@ export function App() {
 
   if (!instruments || !snapshot) return <p className="empty">Connecting to the server…</p>;
 
-  const choose = (symbol: string, side: Side = "BUY", quantity?: string) =>
-    setPick((p) => ({ symbol, side, quantity, key: p.key + 1 }));
+  const choose = (symbol: string, side: Side = "BUY", quantity?: string, terms?: Terms) =>
+    setPick((p) => ({ symbol, side, quantity, terms, key: p.key + 1 }));
 
   function openTab(next: MarketTab) {
     setTab(next);
@@ -124,13 +125,13 @@ export function App() {
           waiting={tab !== "WATCHLIST" && !!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts} fills={snapshot.fills}
           watchlist={snapshot.watchlist} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
-          initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}
+          initialQuantity={pick.quantity} initialTerms={pick.terms} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}
           mids={mids} held={Number(position?.quantity ?? 0)} available={Number(funds.available)}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
-          onTicket={(symbol, side, size) => {
+          onTicket={(symbol, side, size, terms) => {
             setTab(instruments.get(symbol)!.asset_class);
-            choose(symbol, side, size);
+            choose(symbol, side, size, terms);
           }}
           onClose={(p) => {
             const i = instruments.get(p.symbol)!;

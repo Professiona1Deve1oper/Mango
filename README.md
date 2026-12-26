@@ -51,7 +51,8 @@ simulated money.
   up, to show what a move in the price, a move in volatility or a day passing would do.
 - **Results:** P&L by position, product and day, a chart of the total, statistics on closed
   trades such as the share that won, notes on why you made each trade, a statement for each day to print or
-  save as PDF, a search through all orders and fills, and CSV downloads.
+  save as PDF, a search through all orders and fills, with
+  a button to repeat an order, and CSV downloads.
 
 ## Run it
 

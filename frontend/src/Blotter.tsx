@@ -25,6 +25,7 @@ import { laterThan, RollForm } from "./RollForm";
 import { Risk } from "./Risk";
 import { Settlements } from "./Settlements";
 import { Stress } from "./Stress";
+import type { Terms } from "./Ticket";
 import { cost, day, moment, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
@@ -39,6 +40,7 @@ const STATUS: Record<Order["status"], string> = {
 const EXPORTS: Partial<Record<Tab, string>> = {
   positions: "positions", orders: "orders", fills: "fills", events: "events", performance: "trades",
 };
+const OPEN = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED", "PENDING_CANCEL"];
 const CANCELLABLE = ["PENDING_NEW", "WORKING", "PARTIALLY_FILLED"];
 type Tab = "positions" | "orders" | "algos" | "fills" | "events" | "risk" | "stress" | "performance" | "basket" | "alerts" | "funds" | "broker";
 
@@ -46,7 +48,7 @@ interface Props {
   instruments: Map<string, Instrument>;
   snapshot: Snapshot;
   onClose: (position: Position) => void;
-  onTicket: (symbol: string, side: Side, quantity: string) => void;
+  onTicket: (symbol: string, side: Side, quantity: string, terms?: Terms) => void;
   onError: (message: string) => void;
 }
 
@@ -127,7 +129,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         )}
         {tab === "orders" && (
           <Orders rows={foundOrders?.map((o) => current.get(o.id) ?? o) ?? snapshot.orders} searching={!!foundOrders}
-            instruments={instruments}
+            instruments={instruments} listed={listed} onTicket={onTicket}
             onCancel={(id) => run(`/api/orders/${id}/cancel`)} />
         )}
         {tab === "algos" && (
@@ -371,7 +373,9 @@ function ProtectForm({ position, instrument: i, exit, onDone }: {
   );
 }
 
-function Orders({ rows, searching, instruments, onCancel }: {
+function Orders({ rows, searching, instruments, listed, onTicket, onCancel }: {
+  listed: Set<string>;
+  onTicket: Props["onTicket"];
   rows: Order[];
   searching: boolean;
   instruments: Map<string, Instrument>;
@@ -424,6 +428,15 @@ function Orders({ rows, searching, instruments, onCancel }: {
                   {o.reason && <small>{o.reason}</small>}
                 </td>
                 <td>
+                  {!OPEN.includes(o.status) && listed.has(o.symbol) && (
+                    <button className="action" title="Fill in the ticket with the same order"
+                      onClick={() => onTicket(o.symbol, o.side, trim(o.quantity), {
+                        type: o.type, byYield: !!o.limit_yield, timeInForce: o.time_in_force,
+                        level: trim(o.limit_yield ?? o.limit_price ?? o.stop_price ?? ""),
+                      })}>
+                      Repeat…
+                    </button>
+                  )}
                   {CANCELLABLE.includes(o.status) && (
                     <span className="actions">
                       {!o.algo_id && (
