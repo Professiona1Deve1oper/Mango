@@ -130,7 +130,9 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "fills" && <Fills rows={foundFills ?? snapshot.fills} searching={!!foundFills} instruments={instruments} />}
         {tab === "risk" && <Risk limits={snapshot.limits} usage={snapshot.usage} today={Number(snapshot.days[0]?.net_pnl ?? 0)} />}
         {tab === "stress" && <Stress results={snapshot.stress} positions={positions} />}
-        {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
+        {tab === "basket" && (
+          <Basket instruments={instruments} market={snapshot.market} positions={positions} equity={Number(snapshot.funds.equity)} />
+        )}
         {tab === "alerts" && <Alerts alerts={snapshot.alerts} instruments={instruments} onError={onError} />}
         {tab === "funds" && <Funds snapshot={snapshot} />}
         {tab === "broker" && snapshot.broker && <Broker broker={snapshot.broker} />}

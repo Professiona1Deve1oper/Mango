@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { type Instrument, type MarketRow, type Order, type OrderRequest, post } from "./api";
+import { type Instrument, type MarketRow, type Order, type OrderRequest, type Position, post } from "./api";
 import { type Line, parseBasket } from "./basketText";
 import { money, price, quantity, sideLabel } from "./format";
+import { Rebalance } from "./Rebalance";
 
 interface Checked extends Line {
   id: string;
@@ -10,7 +11,13 @@ interface Checked extends Line {
 
 const EXAMPLE = "buy, 100, AAPL\nsell, 50, SPY, 605\nbuy, 1000000, UST 10Y Nov36";
 
-export function Basket({ instruments, market }: { instruments: Map<string, Instrument>; market: MarketRow[] }) {
+export function Basket({ instruments, market, positions, equity }: {
+  instruments: Map<string, Instrument>;
+  market: MarketRow[];
+  positions: Position[];
+  equity: number;
+}) {
+  const [rebalancing, setRebalancing] = useState(false);
   const [text, setText] = useState("");
   const [lines, setLines] = useState<Checked[]>();
   const [sent, setSent] = useState(false);
@@ -35,9 +42,9 @@ export function Basket({ instruments, market }: { instruments: Map<string, Instr
     }
   }
 
-  const check = () =>
+  const check = (orders: string) =>
     run(async () => {
-      const parsed: Checked[] = parseBasket(text, instruments).map((l) => ({ ...l, id: crypto.randomUUID() }));
+      const parsed: Checked[] = parseBasket(orders, instruments).map((l) => ({ ...l, id: crypto.randomUUID() }));
       const valid = parsed.filter((l) => l.order);
       const reasons = valid.length ? await post<(string | null)[]>("/api/basket/check", withIds(valid)) : [];
       valid.forEach((l, n) => (l.error = reasons[n] ?? undefined));
@@ -54,6 +61,18 @@ export function Basket({ instruments, market }: { instruments: Map<string, Instr
       setSent(true);
     });
 
+  if (!lines && rebalancing) {
+    return (
+      <Rebalance instruments={instruments} market={market} positions={positions} equity={equity}
+        onBack={() => setRebalancing(false)}
+        onTrades={(trades) => {
+          const orders = trades.map((t) => `${t.side.toLowerCase()}, ${t.quantity}, ${t.symbol}`).join("\n");
+          setRebalancing(false);
+          setText(orders);
+          check(orders);
+        }} />
+    );
+  }
   if (!lines) {
     return (
       <div className="basket">
@@ -63,7 +82,8 @@ export function Basket({ instruments, market }: { instruments: Map<string, Instr
         </label>
         <textarea id="basket" rows={8} placeholder={EXAMPLE} value={text} onChange={(e) => setText(e.target.value)} />
         <div>
-          <button className="action" disabled={!text.trim() || busy} onClick={check}>Check orders</button>
+          <button className="action" disabled={!text.trim() || busy} onClick={() => check(text)}>Check orders</button>
+          <button className="action" onClick={() => setRebalancing(true)}>Rebalance stocks…</button>
           {error && <span role="alert" className="loss">{error}</span>}
         </div>
       </div>

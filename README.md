@@ -28,7 +28,8 @@ simulated money.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.
 - **Charts:** prices over the last hour, day or week, with your own trades marked. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
-  before you send.
+  before you send. Or give the share of your money each stock should have, and Mango works
+  out the orders.
 - **Execution:** have an order wait until this or another instrument reaches a price, spread it
   over time (TWAP), hide its full size (iceberg), or ask
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
