@@ -17,6 +17,7 @@ import { Basket } from "./Basket";
 import { Broker } from "./Broker";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
+import { useKeys } from "./keys";
 import { useFound } from "./useFound";
 import { NoteForm } from "./NoteForm";
 import { ByStock } from "./ByStock";
@@ -56,6 +57,11 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
   const [tab, setTab] = useState<Tab>("positions");
   const [closing, setClosing] = useState(false);
   const [words, setWords] = useState("");
+  function openTab(next: Tab) {
+    setTab(next);
+    setWords("");
+  }
+  useKeys({ p: () => openTab("positions"), o: () => openTab("orders") });
   const foundOrders = useFound<Order>("orders", tab === "orders" ? words : "", snapshot.orders[0]?.id);
   const foundFills = useFound<Fill>("fills", tab === "fills" ? words : "", snapshot.fills[0]?.execution_id);
   // Those still working change after they were found.
@@ -90,7 +96,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
       <div className="tabrow">
         <nav className="tabs" aria-label="Blotter">
           {tabs.map(([id, label]) => (
-            <button key={id} aria-current={id === tab} onClick={() => { setTab(id); setWords(""); }}>
+            <button key={id} aria-current={id === tab} onClick={() => openTab(id)}>
               {label}
             </button>
           ))}

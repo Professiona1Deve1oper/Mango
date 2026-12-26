@@ -269,3 +269,10 @@ progress::-moz-progress-bar { background: var(--text); }
 .smooth-switch[aria-pressed="true"] { font-weight: 600; }
 .smooth-switch i { display: inline-block; width: 14px; margin-right: 4px; vertical-align: middle; border-top: 2px solid currentColor; }
 .smooth-switch[aria-pressed="true"] i { border-color: var(--smooth); }
+.top .help { min-width: 28px; }
+dialog { margin: auto; max-width: min(480px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+dialog h2 { font-size: 16px; }
+dialog dl { margin: 12px 0 16px; }
+dialog dl div { display: grid; grid-template-columns: 80px 1fr; gap: 12px; padding: 5px 0; }
+kbd { padding: 1px 6px; font: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; }

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Alert, AssetClass, Fill, Instrument, MarketRow, Position, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
+import { useKeys } from "./keys";
 import { OptionChain } from "./OptionChain";
 import { PriceChart } from "./PriceChart";
 import { Star } from "./Star";
@@ -90,6 +91,22 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
     ? watchlist.flatMap((symbol) => listed.find(({ i }) => i.symbol === symbol) ?? [])
     : listed.filter(({ i }) => i.asset_class === tab);
   const current = listed.find(({ i }) => i.symbol === selected);
+  const tabs = [{ id: "WATCHLIST" as const, label: "Watchlist" }, ...TABS];
+
+  function step(by: 1 | -1) {
+    if (tab === "OPTION") return; // a grid, not a list
+    const at = shown.findIndex(({ i }) => i.symbol === selected);
+    const next = at < 0 ? shown[0] : shown[at + by];
+    if (!next) return;
+    onPick(next.i.symbol);
+    requestAnimationFrame(() => document.querySelector(".market tr[aria-selected=true]")?.scrollIntoView({ block: "nearest" }));
+  }
+
+  useKeys({
+    ...Object.fromEntries(tabs.map((t, n) => [String(n + 1), () => onTab(t.id)])),
+    j: () => step(1),
+    k: () => step(-1),
+  });
   const columns = COLUMNS[tab];
   const isRate = tab === "REPO" || tab === "YIELD";
   const curve: CurvePoint[] = listed.flatMap(({ i, row }) =>
@@ -101,7 +118,7 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
   return (
     <section className="panel market">
       <nav className="tabs" aria-label="Asset class">
-        {[{ id: "WATCHLIST" as const, label: "Watchlist" }, ...TABS].map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} aria-current={t.id === tab} onClick={() => onTab(t.id)}>
             {t.label}
           </button>

@@ -16,7 +16,7 @@ import {
 } from "./api";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, number, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
-import { isTyping } from "./Search";
+import { useKeys } from "./keys";
 import { NoteForm } from "./NoteForm";
 import { lossPerUnit, sizeFor } from "./sizing";
 import { useMargin } from "./useMargin";
@@ -95,15 +95,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
   const [rfqId, setRfqId] = useState<string>();
   const unanswered = useRef<{ body: string; id: string }>(undefined);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
-      if (event.key === "b") setSide("BUY");
-      if (event.key === "s") setSide("SELL");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const sizeField = useRef<HTMLInputElement>(null);
+  useKeys({ b: () => setSide("BUY"), s: () => setSide("SELL"), q: () => sizeField.current?.focus() });
 
   const isRepo = i.asset_class === "REPO";
   const isRate = isRepo || i.asset_class === "YIELD";
@@ -304,7 +297,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
         <label>
           <span>Quantity <em>{i.quantity_unit}</em></span>
           <input inputMode="decimal" type="number" required min={i.lot} step={i.lot} value={quantity}
-            autoFocus={focus} onFocus={(e) => e.target.select()}
+            ref={sizeField} autoFocus={focus} onFocus={(e) => e.target.select()}
             onChange={(e) => { setQuantity(e.target.value); setWorth(""); setMostToLose(""); }} />
         </label>
         {!isRepo && (

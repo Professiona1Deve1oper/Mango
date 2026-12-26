@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Instrument } from "./api";
+import { useKeys } from "./keys";
 
 const MOST = 8;
 
@@ -9,15 +10,7 @@ export function Search({ listed, onPick }: { listed: Instrument[]; onPick: (i: I
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
-      event.preventDefault();
-      input.current?.focus();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useKeys({ "/": () => input.current?.focus() });
 
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const starts = (i: Instrument) => (i.symbol.toLowerCase().startsWith(words[0]!) ? 0 : 1);
@@ -70,6 +63,3 @@ export function Search({ listed, onPick }: { listed: Instrument[]; onPick: (i: I
     </div>
   );
 }
-
-export const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && target.closest("input, select, textarea") !== null;

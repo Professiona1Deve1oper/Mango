@@ -2,6 +2,7 @@ import { useState } from "react";
 import { post, type Side, useEms } from "./api";
 import { Blotter } from "./Blotter";
 import { day, money, pnl, tone } from "./format";
+import { Help } from "./Help";
 import { Market, type MarketTab } from "./Market";
 import { Notices } from "./Notices";
 import { Search } from "./Search";
@@ -78,6 +79,7 @@ export function App() {
             setTab(i.asset_class);
             setPick((p) => ({ symbol: i.symbol, side: "BUY", key: p.key + 1, focus: true }));
           }} />
+        <Help />
         <button className={stopped ? "kill resume" : "kill"}
           onClick={() =>
             post("/api/kill-switch", { engaged: !stopped }).catch((e: Error) => setError(e.message))

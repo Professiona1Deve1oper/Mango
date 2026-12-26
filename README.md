@@ -23,7 +23,7 @@ simulated money.
 - **Orders:** market, limit and stop orders, which can be amended or cancelled while working, and
   can last until cancelled or for today only.
   Give a quantity, or an amount in dollars and the ticket works out how many that buys.
-- **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send.
+- **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send. `?` lists the other keys.
   `b` and `s` switch between buy and sell.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.
 - **Charts:** prices over the last hour, day or week, with your own trades marked. Longer ones cover the time Mango was running.
