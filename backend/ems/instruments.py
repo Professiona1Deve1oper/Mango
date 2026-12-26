@@ -50,6 +50,8 @@ START_YIELDS = {2: 3.50, 5: 3.65, 10: 4.05, 30: 4.65}
 OPTION_STRIKE_STEP = {"AAPL": 5, "NVDA": 5, "TSLA": 10, "QQQ": 10, "SPY": 10}
 STRIKES_EACH_SIDE = 2
 OPTION_EXPIRIES = 2
+FUTURE_EXPIRIES = 2
+FUTURE_MIN_DAYS = 5
 
 
 def _code(root: str, year: int, month: int) -> str:
@@ -66,14 +68,15 @@ def _crude_last_trade(year: int, month: int) -> date:
     return add_trading_days(roll_back(add_months(date(year, month, 25), -1)), -3)
 
 
-def _front(today: date, root: str, months: str, last_trade, min_days: int = 5):
-    """The first contract with at least `min_days` left to trade."""
+def _next_contracts(today: date, root: str, months: str, last_trade):
+    """The first ones with enough days left to trade, so that there is one to roll into."""
+    found = []
     for year, month in _months_from(today, 15):
         if MONTH_CODES[month - 1] in months:
             expiry = last_trade(year, month)
-            if (expiry - today).days >= min_days:
-                return _code(root, year, month), expiry
-    raise AssertionError("no contract in the next 15 months")
+            if (expiry - today).days >= FUTURE_MIN_DAYS:
+                found.append((_code(root, year, month), expiry))
+    return found[:FUTURE_EXPIRIES]
 
 
 def build_catalog(
@@ -111,28 +114,28 @@ def build_catalog(
                 )
 
     quarterly = "HMUZ"
-    symbol, expiry = _front(today, "ES", quarterly, third_friday)
-    items.append(
-        Instrument(symbol, "E-mini S&P 500", AssetClass.FUTURE, D("0.25"), D(1), D(50),
-                   "contracts", expiry=expiry)
-    )
-    symbol, expiry = _front(today, "CL", MONTH_CODES, _crude_last_trade)
-    items.append(
-        Instrument(symbol, "WTI crude oil", AssetClass.FUTURE, D("0.01"), D(1), D(1000),
-                   "contracts", expiry=expiry)
-    )
-    symbol, expiry = _front(
+    for symbol, expiry in _next_contracts(today, "ES", quarterly, third_friday):
+        items.append(
+            Instrument(symbol, "E-mini S&P 500", AssetClass.FUTURE, D("0.25"), D(1), D(50),
+                       "contracts", expiry=expiry)
+        )
+    for symbol, expiry in _next_contracts(today, "CL", MONTH_CODES, _crude_last_trade):
+        items.append(
+            Instrument(symbol, "WTI crude oil", AssetClass.FUTURE, D("0.01"), D(1), D(1000),
+                       "contracts", expiry=expiry)
+        )
+    for symbol, expiry in _next_contracts(
         today, "ZN", quarterly, lambda y, m: add_trading_days(last_trading_day(y, m), -7)
-    )
-    items.append(
-        Instrument(symbol, "10-year T-note", AssetClass.FUTURE, D("0.015625"), D(1), D(1000),
-                   "contracts", expiry=expiry, fixed_dv01=D(65))
-    )
-    symbol, expiry = _front(today, "10Y", MONTH_CODES, last_trading_day)
-    items.append(
-        Instrument(symbol, "Micro 10-year yield", AssetClass.YIELD, D("0.001"), D(1), D(1000),
-                   "contracts", expiry=expiry, fixed_dv01=D(-10))
-    )
+    ):
+        items.append(
+            Instrument(symbol, "10-year T-note", AssetClass.FUTURE, D("0.015625"), D(1), D(1000),
+                       "contracts", expiry=expiry, fixed_dv01=D(65))
+        )
+    for symbol, expiry in _next_contracts(today, "10Y", MONTH_CODES, last_trading_day):
+        items.append(
+            Instrument(symbol, "Micro 10-year yield", AssetClass.YIELD, D("0.001"), D(1), D(1000),
+                       "contracts", expiry=expiry, fixed_dv01=D(-10))
+        )
 
     # Treasuries, dated from the latest mid-quarter refunding date.
     issued = next(

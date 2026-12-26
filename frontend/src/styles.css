@@ -235,3 +235,4 @@ progress::-moz-progress-bar { background: var(--text); }
   .tabrow .tabs { flex-basis: 100%; margin: 0 -16px; }
 }
 .funds dl + table { margin-top: 12px; }
+.amend select { background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }

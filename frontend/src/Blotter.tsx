@@ -4,6 +4,7 @@ import {
   type AlgoView,
   type Fill,
   type Instrument,
+  type MarketRow,
   type Order,
   type Side,
   type Position,
@@ -19,6 +20,7 @@ import { useFound } from "./useFound";
 import { NoteForm } from "./NoteForm";
 import { ByStock } from "./ByStock";
 import { Performance } from "./Performance";
+import { laterThan, RollForm } from "./RollForm";
 import { Risk } from "./Risk";
 import { Settlements } from "./Settlements";
 import { Stress } from "./Stress";
@@ -117,7 +119,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         )}
         {tab === "positions" && <Hedges snapshot={snapshot} instruments={instruments} onTicket={onTicket} />}
         {tab === "positions" && (
-          <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
+          <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} market={snapshot.market} onClose={onClose} />
         )}
         {tab === "positions" && (
           <ByStock positions={positions} market={snapshot.market} instruments={instruments} onTicket={onTicket} />
@@ -216,7 +218,8 @@ function Hedges({ snapshot, instruments, onTicket }: Pick<Props, "snapshot" | "i
   );
 }
 
-function Positions({ rows, instruments, algos, listed, onClose }: {
+function Positions({ rows, instruments, algos, listed, market, onClose }: {
+  market: MarketRow[];
   rows: Position[];
   instruments: Map<string, Instrument>;
   algos: AlgoView[];
@@ -224,6 +227,7 @@ function Positions({ rows, instruments, algos, listed, onClose }: {
   onClose: Props["onClose"];
 }) {
   const [protecting, setProtecting] = useState<string>();
+  const [rolling, setRolling] = useState<string>();
   if (!rows.length) return <p className="empty">No positions yet. Fills will show up here.</p>;
   return (
     <table>
@@ -268,6 +272,12 @@ function Positions({ rows, instruments, algos, listed, onClose }: {
                         </button>
                       )
                     )}
+                    {laterThan(i, instruments, market).length > 0 && (
+                      <button className="action" title="Close it and open the same in a later contract" aria-expanded={rolling === p.symbol}
+                        onClick={() => setRolling(rolling === p.symbol ? undefined : p.symbol)}>
+                        Roll…
+                      </button>
+                    )}
                     {/* A repo can only be offset on the day it starts. */}
                     {(i.asset_class !== "REPO" || listed.has(p.symbol)) && (
                       <button className="action" onClick={() => onClose(p)}>Close…</button>
@@ -280,6 +290,14 @@ function Positions({ rows, instruments, algos, listed, onClose }: {
               <tr>
                 <td colSpan={12}>
                   <ProtectForm position={p} instrument={i} onDone={() => setProtecting(undefined)} />
+                </td>
+              </tr>
+            )}
+            {rolling === p.symbol && !flat && (
+              <tr>
+                <td colSpan={12}>
+                  <RollForm position={p} instrument={i} instruments={instruments} market={market} hasExit={!!exit}
+                    onDone={() => setRolling(undefined)} />
                 </td>
               </tr>
             )}

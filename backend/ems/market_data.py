@@ -98,16 +98,18 @@ class SimulatedMarket:
                     float(i.coupon), i.maturity, settle, self._yields[i.tenor_years]
                 )
             case AssetClass.YIELD:
-                return self._yields[10] + 0.02
+                return self._yields[10] + 0.1 * years_to(i.expiry)
             case AssetClass.REPO:
                 return self._repo[i.symbol.rsplit(maxsplit=1)[0]]
             case AssetClass.FUTURE:
+                # Later contracts differ by what it costs, or earns, to wait for them.
+                years = years_to(i.expiry)
                 if i.symbol.startswith("ES"):
-                    return self._prices["SPY"] * 10.07
+                    return self._prices["SPY"] * 10 * (1 + 0.03 * years)
                 if i.symbol.startswith("ZN"):
                     moved_bp = (self._yields[10] - START_YIELDS[10]) * 100
-                    return 112 - moved_bp * float(i.fixed_dv01 / i.multiplier)
-                return self._prices["CL"]
+                    return 112 - years - moved_bp * float(i.fixed_dv01 / i.multiplier)
+                return self._prices["CL"] * (1 + 0.04 * years)
         raise ValueError(f"No price model for {i.symbol}")
 
     def _quote(self, i: Instrument, fair: float) -> Quote:
