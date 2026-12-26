@@ -15,6 +15,7 @@ import { Basket } from "./Basket";
 import { Broker } from "./Broker";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
+import { NoteForm } from "./NoteForm";
 import { Performance } from "./Performance";
 import { Risk } from "./Risk";
 import { Settlements } from "./Settlements";
@@ -351,6 +352,7 @@ function Orders({ rows, instruments, onCancel }: {
                     {o.id}
                   </button>
                   {o.algo_id && <span className="muted"> {o.algo_id}</span>}
+                  {o.note && <small>{o.note}</small>}
                 </td>
                 <td className="text">{time(o.created_at)}</td>
                 <td className="text"><SideTag side={o.side} instrument={i} /></td>
@@ -396,6 +398,7 @@ function Orders({ rows, instruments, onCancel }: {
                         <li key={n}><time>{time(e.ts)}</time>{e.text}</li>
                       ))}
                     </ol>
+                    <NoteForm order={o} />
                   </td>
                 </tr>
               )}

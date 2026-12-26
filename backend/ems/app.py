@@ -148,6 +148,10 @@ class Trade(BaseModel):
     quantity: Annotated[Decimal, Field(gt=0, max_digits=14)]
 
 
+class Note(BaseModel):
+    note: str = Field(max_length=500)
+
+
 class AcceptQuote(BaseModel):
     dealer: str
 
@@ -569,6 +573,15 @@ def create_app(
     async def cancel(order_id: str) -> Order:
         try:
             order = engine.cancel(order_id)
+        except UnknownOrder:
+            raise HTTPException(404, "Unknown order") from None
+        await publish()
+        return order
+
+    @app.put("/api/orders/{order_id}/note")
+    async def note(order_id: str, body: Note) -> Order:
+        try:
+            order = engine.set_note(order_id, body.note.strip())
         except UnknownOrder:
             raise HTTPException(404, "Unknown order") from None
         await publish()

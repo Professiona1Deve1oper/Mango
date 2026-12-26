@@ -434,6 +434,16 @@ class Engine:
                 return reason
         return None
 
+    def set_note(self, order_id: str, note: str) -> Order:
+        """Keep the user's own words with an order, whatever became of it."""
+        order = self.orders.get(order_id)
+        if order is None:
+            raise UnknownOrder(order_id)
+        with self._saving():
+            order.note = note
+            self._changed_orders[order.id] = order
+        return order
+
     def cancel_all(self) -> None:
         for order in self.open_orders():
             self.cancel(order.id)
@@ -962,7 +972,10 @@ class Engine:
     # --- Valuation ---
 
     def closed_trades(self) -> list[ClosedTrade]:
-        return self._trades.closed(lambda currency: an.usd_rate(currency, self.quotes))
+        return self._trades.closed(
+            lambda currency: an.usd_rate(currency, self.quotes),
+            lambda order_id: self.orders[order_id].note,
+        )
 
     def position_views(self) -> list[PositionView]:
         views = []

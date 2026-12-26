@@ -115,7 +115,7 @@ function Trades({ rows }: { rows: ClosedTrade[] }) {
       <thead>
         <tr>
           <th className="text">Instrument</th><th className="text">Direction</th><th>Largest size</th>
-          <th className="text">Opened</th><th className="text">Closed</th><th>Result</th>
+          <th className="text">Opened</th><th className="text">Closed</th><th>Result</th><th className="text">Notes</th>
         </tr>
       </thead>
       <tbody>
@@ -127,6 +127,7 @@ function Trades({ rows }: { rows: ClosedTrade[] }) {
             <td className="text">{when(t.opened_at)}</td>
             <td className="text">{when(t.closed_at)}</td>
             <td className={tone(t.pnl)}><strong>{pnl(t.pnl)}</strong></td>
+            <td className="text"><small>{t.note}</small></td>
           </tr>
         ))}
       </tbody>

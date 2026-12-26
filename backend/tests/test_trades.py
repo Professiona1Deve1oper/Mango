@@ -61,6 +61,25 @@ def test_stats(desk):
     assert (s.best, s.worst) == (300, -200)
 
 
+def test_notes_follow_the_trade():
+    store = Store()
+    desk = Desk(store)
+    at(desk, 100)
+    first = desk.send("BUY", 100, "AAPL")
+    flip = desk.send("SELL", 200, "AAPL")
+    last = desk.send("BUY", 100, "AAPL")
+    unrelated = desk.send("BUY", 100, "AAPL")
+    for order, note in ((first, "Cheap after earnings."), (flip, "Changed my mind"), (unrelated, "x")):
+        desk.engine.set_note(order.id, note)
+    expected = ["Cheap after earnings. Changed my mind", "Changed my mind"]
+    assert [t.note for t in closed(desk)] == expected
+    again = Desk(store)
+    at(again, 100)
+    assert [t.note for t in closed(again)] == expected
+    again.engine.set_note(last.id, "Took the loss")
+    assert closed(again)[1].note == "Changed my mind. Took the loss"
+
+
 def test_trades_come_back_after_a_restart():
     store = Store()
     desk = Desk(store)

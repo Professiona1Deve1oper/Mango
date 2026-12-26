@@ -230,6 +230,7 @@ class Order:
     arrival_price: Decimal | None = None
     cost_usd: Decimal = ZERO
     reason: str | None = None
+    note: str = ""  # the user's own
     created_at: datetime = field(default_factory=now)
     events: list[OrderEvent] = field(default_factory=list)
     algo_id: str | None = None  # the algorithm that sent it, if any

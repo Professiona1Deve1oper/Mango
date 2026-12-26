@@ -17,6 +17,7 @@ import {
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { isTyping } from "./Search";
+import { NoteForm } from "./NoteForm";
 import { lossPerUnit, sizeFor } from "./sizing";
 import { useMargin } from "./useMargin";
 
@@ -89,8 +90,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const asking = strategy === "RFQ";
   const rfq = rfqs.find((r) => r.id === rfqId);
   // A broker answers after the click, so follow the order rather than its first state.
-  const outcome =
-    result && "id" in result ? describe(orders.find((o) => o.id === result.id) ?? result, i) : result;
+  const placed = result && "id" in result ? (orders.find((o) => o.id === result.id) ?? result) : undefined;
+  const outcome = placed ? describe(placed, i) : (result as Result | undefined);
   const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
   // Only for orders that open or add to a position.
@@ -394,6 +395,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             : `${sideLabel(side, i)} ${quantity ? formatQuantity(quantity) : ""} ${i.symbol}`)}
       </button>
       {outcome && <p role="status" className={outcome.ok ? "result" : "result loss"}>{outcome.text}</p>}
+      {placed && <NoteForm key={placed.id} order={placed} />}
       {rfq && (
         <Quotes rfq={rfq} instrument={i} disabled={!!disabled}
           onResult={(next) => { setResult(next); setRfqId(undefined); }} />

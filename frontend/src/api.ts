@@ -54,6 +54,8 @@ export interface MarketRow {
 export interface Order {
   id: string;
   algo_id: string | null;
+  /** The user's own words. */
+  note: string;
   symbol: string;
   side: Side;
   type: OrderType;
@@ -223,6 +225,8 @@ export interface ClosedTrade {
   opened_at: string;
   closed_at: string;
   pnl: Decimal;
+  /** Those on its orders, joined. */
+  note: string;
 }
 
 export interface TradeStats {

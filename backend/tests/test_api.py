@@ -39,6 +39,17 @@ def test_errors(client):
     assert client.post("/api/orders", json=order(quantity="2")).status_code == 409
 
 
+def test_notes(client):
+    placed = client.post("/api/orders", json=order()).json()
+    path = f"/api/orders/{placed['id']}/note"
+    assert client.put(path, json={"note": " Why, = quoted, \"so\" "}).status_code == 200
+    assert client.get("/api/snapshot").json()["orders"][0]["note"] == 'Why, = quoted, "so"'
+    rows = list(csv.DictReader(client.get("/api/export/orders.csv").text.splitlines()))
+    assert rows[0]["note"] == 'Why, = quoted, "so"'
+    assert client.put(path, json={"note": "x" * 501}).status_code == 422
+    assert client.put("/api/orders/nope/note", json={"note": "x"}).status_code == 404
+
+
 def test_history_grows_and_unknown_symbols_are_empty():
     sim = Simulation(seed=1)
     for _ in range(8):

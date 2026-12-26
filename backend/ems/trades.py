@@ -5,7 +5,7 @@ include fees and interest, and come from the ledger like positions do.
 """
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
@@ -20,6 +20,7 @@ class ClosedTrade:
     opened_at: datetime
     closed_at: datetime
     pnl: Decimal  # in USD, once it has been through `TradeLog.closed`
+    note: str = ""  # those on its orders, joined
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class _Open:
     most: Decimal
     # The position's result when this trade began, from earlier trades.
     result_before: Decimal
+    order_ids: dict[str, None] = field(default_factory=dict)  # a set that keeps its order
 
 
 def _result(p: Position) -> Decimal:
@@ -49,7 +51,8 @@ def _result(p: Position) -> Decimal:
 class TradeLog:
     def __init__(self) -> None:
         self._open: dict[str, _Open] = {}
-        self._closed: list[tuple[ClosedTrade, str]] = []
+        # With each trade's currency and orders.
+        self._closed: list[tuple[ClosedTrade, str, list[str]]] = []
 
     def record(self, position: Position, entry: Fill | Settlement, book: Callable) -> None:
         """Apply `entry` to `position` through `book`, noting any trade it ends."""
@@ -59,20 +62,34 @@ class TradeLog:
         trade = self._open.get(symbol)
         if trade is None and before == 0:
             trade = self._open[symbol] = _Open(entry.ts, ZERO, result_before)
+        order_id = getattr(entry, "order_id", "")  # a settlement has no order
+        if order_id:
+            trade.order_ids[order_id] = None
         if before and (after == 0 or (after > 0) != (before > 0)):
             closed = ClosedTrade(
                 symbol, trade.most, trade.since, entry.ts, _result(position) - trade.result_before
             )
-            self._closed.append((closed, position.instrument.currency))
+            self._closed.append((closed, position.instrument.currency, list(trade.order_ids)))
             trade = self._open[symbol] = _Open(entry.ts, ZERO, _result(position))
+            if order_id:  # it may have opened the other way
+                trade.order_ids[order_id] = None
         if abs(after) > abs(trade.most):
             trade.most = after
         if after == 0:
             del self._open[symbol]
 
-    def closed(self, usd_rate: Callable[[str], Decimal]) -> list[ClosedTrade]:
+    def closed(
+        self, usd_rate: Callable[[str], Decimal], note: Callable[[str], str] = lambda _: ""
+    ) -> list[ClosedTrade]:
         """Oldest first, at today's exchange rates, like every other figure."""
-        return [replace(t, pnl=t.pnl * usd_rate(currency)) for t, currency in self._closed]
+        return [
+            replace(
+                t,
+                pnl=t.pnl * usd_rate(currency),
+                note=". ".join(n.rstrip(".") for id in order_ids if (n := note(id))),
+            )
+            for t, currency, order_ids in self._closed
+        ]
 
 
 def stats(trades: Iterable[ClosedTrade]) -> TradeStats:
