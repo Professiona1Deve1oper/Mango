@@ -42,6 +42,7 @@ from .positions import Position, cash_moved
 from .store import Entry, Store
 from .trades import ClosedTrade, TradeLog
 from .venues import Venue
+from .what_if import WhatIf, what_if
 
 log = logging.getLogger(__name__)
 
@@ -553,6 +554,11 @@ class Engine:
         # A little under, as the price moves between working this out and sending.
         lots = limit * Decimal("0.99") / self.analytics[symbol].exposure // i.lot
         return max(lots, Decimal(1)) * i.lot
+
+    def what_if(self, stock: str, on: date, volatility_points: float) -> WhatIf | None:
+        return what_if(
+            stock, self.positions.values(), self.quotes, self.analytics, on, volatility_points
+        )
 
     def stress(self, name: str, shock: stress.Shock) -> stress.StressResult:
         return stress.run(name, shock, self.positions.values(), self.quotes, self.analytics)

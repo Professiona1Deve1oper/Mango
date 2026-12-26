@@ -18,7 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
@@ -75,6 +75,7 @@ from .trades import Group as TradeGroup
 from .trades import stats as trade_stats
 from .value_at_risk import ValueAtRisk
 from .venues.simulated import SimulatedVenue
+from .what_if import WhatIf
 
 log = logging.getLogger(__name__)
 
@@ -883,6 +884,15 @@ def create_app(
     @app.get("/api/value-at-risk")
     async def value_at_risk() -> ValueAtRisk:
         return engine.value_at_risk()
+
+    @app.get("/api/what-if")
+    async def what_if(
+        stock: str, on: date, volatility: Annotated[float, Query(ge=-100, le=300)] = 0
+    ) -> WhatIf:
+        """What all shares and options on a stock would make from here, by its price."""
+        if (found := engine.what_if(stock, on, volatility)) is None:
+            raise HTTPException(404, f"You hold nothing on {stock}, or it has no price")
+        return found
 
     @app.post("/api/stress")
     async def custom_stress(shock: Shock) -> StressResult:

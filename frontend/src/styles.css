@@ -249,3 +249,16 @@ progress::-moz-progress-bar { background: var(--text); }
 .calendar td a { color: var(--text); text-decoration: none; }
 .calendar td a:hover { text-decoration: underline; }
 @media (max-width: 600px) { .calendar { padding: 8px; } .calendar tr :is(th, td):nth-child(n) { padding: 2px 3px; font-size: 11px; } }
+.charts .line.today { stroke: var(--muted); stroke-dasharray: 5 4; }
+/* Stays in view when its table is wider than a phone. */
+.what-if { position: sticky; left: 0; width: min(900px, calc(100vw - 48px)); padding: 4px 0; }
+.what-if .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; color: var(--muted); }
+.what-if label { display: flex; align-items: center; gap: 8px; }
+.what-if input[type="range"] { accent-color: var(--buy); width: 160px; }
+.what-if input[type="number"] { width: 64px; background: var(--page); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
+.what-if .charts { border: 0; }
+.what-if .charts figure { padding: 4px 0; }
+.legend { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 18px; border-top: 2px solid var(--buy); }
+.legend i.today { border-top: 2px dashed var(--muted); }
+.what-if figcaption { white-space: normal; }

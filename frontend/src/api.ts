@@ -200,6 +200,13 @@ export interface Shock {
   dollar_pct: number;
 }
 
+export interface WhatIf {
+  spot: number;
+  last_expiry: string | null;
+  /** Results in dollars from here, by rising price. */
+  points: { price: number; now: number; later: number }[];
+}
+
 /** Something that will happen to a position by itself. */
 export interface Upcoming {
   symbol: string;

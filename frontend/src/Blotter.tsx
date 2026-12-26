@@ -125,7 +125,7 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
           <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} market={snapshot.market} onClose={onClose} />
         )}
         {tab === "positions" && (
-          <ByStock positions={positions} market={snapshot.market} instruments={instruments} onTicket={onTicket} />
+          <ByStock today={snapshot.trade_date} positions={positions} market={snapshot.market} instruments={instruments} onTicket={onTicket} />
         )}
         {tab === "orders" && (
           <Orders rows={foundOrders?.map((o) => current.get(o.id) ?? o) ?? snapshot.orders} searching={!!foundOrders}
