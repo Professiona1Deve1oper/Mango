@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Instrument, Order, Snapshot } from "./api";
+import { showOnDesktop } from "./desktop";
 import { price, quantity, sideLabel } from "./format";
 
 const SHOWN_FOR = 8000;
@@ -77,6 +78,7 @@ export function Notices({ snapshot, instruments }: { snapshot: Snapshot; instrum
     if (before === snapshot) return;
     const added = news(before, snapshot, instruments).map((text) => ({ id: nextId.current++, text }));
     if (!added.length) return;
+    showOnDesktop(added.map((n) => n.text));
     setNotices((old) => [...old, ...added].slice(-MOST));
     const ids = new Set(added.map((n) => n.id));
     setTimeout(() => setNotices((old) => old.filter((n) => !ids.has(n.id))), SHOWN_FOR);

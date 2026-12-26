@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { type Alert, type Instrument, remove } from "./api";
+import { type DesktopState, desktopState, setDesktop } from "./desktop";
 import { price } from "./format";
 
 interface Props {
@@ -7,7 +9,37 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export function Alerts({ alerts, instruments, onError }: Props) {
+export function Alerts(props: Props) {
+  return (
+    <>
+      <DesktopSwitch />
+      <AlertTable {...props} />
+    </>
+  );
+}
+
+const DESKTOP: Record<DesktopState, string> = {
+  ON: "They cover alerts, fills, stops, expiries and rejected orders. This page has to stay open.",
+  OFF: "They would cover alerts, fills, stops, expiries and rejected orders, while this page is open.",
+  BLOCKED: "Your browser blocks them for this page. You can allow them from the icon left of the address.",
+  UNSUPPORTED: "This browser cannot show them.",
+};
+
+function DesktopSwitch() {
+  const [state, setState] = useState(desktopState);
+  return (
+    <div className="hedges">
+      <label className="check">
+        <input type="checkbox" checked={state === "ON"} disabled={state === "BLOCKED" || state === "UNSUPPORTED"}
+          onChange={async (e) => setState(await setDesktop(e.target.checked))} />{" "}
+        Show desktop notifications when Mango is in the background
+      </label>
+      <span className="muted">{DESKTOP[state]}</span>
+    </div>
+  );
+}
+
+function AlertTable({ alerts, instruments, onError }: Props) {
   if (!alerts.length) {
     return <p className="empty">No alerts yet. Pick an instrument, then use “Set alert” above its chart.</p>;
   }
