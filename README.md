@@ -46,7 +46,8 @@ simulated money.
   still to come are listed with their dates and cash.
 - **Risk:** limits checked before every order, a daily loss limit that then only lets you close
   positions, value at risk, stress tests, and suggested futures trades to
-  hedge the book's stock delta and DV01.
+  hedge the book's stock delta and DV01. Shares and options on the same stock are also added
+  up, to show what a move in the price, a move in volatility or a day passing would do.
 - **Results:** P&L by position, product and day, a chart of the total, statistics on closed
   trades such as the share that won, notes on why you made each trade, a statement for each day to print or
   save as PDF, a search through all orders and fills, and CSV downloads.

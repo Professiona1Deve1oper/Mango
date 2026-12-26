@@ -17,6 +17,7 @@ import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
 import { useFound } from "./useFound";
 import { NoteForm } from "./NoteForm";
+import { ByStock } from "./ByStock";
 import { Performance } from "./Performance";
 import { Risk } from "./Risk";
 import { Settlements } from "./Settlements";
@@ -117,6 +118,9 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
         {tab === "positions" && <Hedges snapshot={snapshot} instruments={instruments} onTicket={onTicket} />}
         {tab === "positions" && (
           <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
+        )}
+        {tab === "positions" && (
+          <ByStock positions={positions} market={snapshot.market} instruments={instruments} onTicket={onTicket} />
         )}
         {tab === "orders" && (
           <Orders rows={foundOrders?.map((o) => current.get(o.id) ?? o) ?? snapshot.orders} searching={!!foundOrders}
