@@ -49,7 +49,8 @@ function news(before: Snapshot, after: Snapshot, instruments: Map<string, Instru
 
   const latest = before.settlements[0]?.ts ?? "";
   for (const s of after.settlements) {
-    if (s.ts > latest) found.push(`${s.symbol}: ${s.text}`);
+    // The fee comes every day, and is no news.
+    if (s.ts > latest && s.kind !== "SHORT_FEE") found.push(`${s.symbol}: ${s.text}`);
   }
   return found;
 }

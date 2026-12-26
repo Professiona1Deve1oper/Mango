@@ -8,6 +8,7 @@ const EVENT: Record<Settlement["kind"], string> = {
   EXPIRY: "Expired",
   EXERCISE: "Exercised",
   ASSIGNMENT: "Assigned",
+  SHORT_FEE: "Borrowing fee",
 };
 
 const NEXT: Record<Settlement["kind"], string> = {
@@ -17,6 +18,7 @@ const NEXT: Record<Settlement["kind"], string> = {
   EXPIRY: "Expires",
   EXERCISE: "Will be exercised",
   ASSIGNMENT: "Will be assigned",
+  SHORT_FEE: "Borrowing fee",
 };
 
 export function Settlements({ upcoming, past, today, instruments }: {

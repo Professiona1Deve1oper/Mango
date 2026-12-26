@@ -1,4 +1,4 @@
-"""Interest on the cash balance.
+"""Interest on the cash balance, and the fee for borrowing shares.
 
 It is charged, or paid, for every night on the cash that had settled by then.
 Repo sits between the two rates: a cheaper way to borrow, against collateral, and
@@ -13,7 +13,15 @@ from .domain import ZERO, CashInterest
 
 BORROW_PCT = Decimal("5.5")
 EARN_PCT = Decimal("3")
+# To borrow shares that were sold short, on what they are worth. Typical of large
+# stocks, which are easy to find. Shares that are not can cost far more.
+SHORT_PCT = Decimal("0.3")
 DAYS_IN_YEAR = 360  # as for repo
+
+
+def short_fee(value: Decimal, nights: int) -> Decimal:
+    """What it costs to stay short of shares worth `value`."""
+    return round(value * SHORT_PCT / 100 / DAYS_IN_YEAR * nights, 2)
 
 
 def accrue(settled_on: Callable[[date], Decimal], first: date, until: date) -> CashInterest | None:

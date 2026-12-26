@@ -115,7 +115,7 @@ export interface Position {
 }
 
 export interface Settlement {
-  kind: "COUPON" | "MATURITY" | "REPO_END" | "EXPIRY" | "EXERCISE" | "ASSIGNMENT";
+  kind: "COUPON" | "MATURITY" | "REPO_END" | "EXPIRY" | "EXERCISE" | "ASSIGNMENT" | "SHORT_FEE";
   symbol: string;
   quantity: Decimal;
   trade_date: string;
@@ -274,6 +274,8 @@ export interface Funds {
   /** Yearly rates on cash, in percent. */
   earn_pct: Decimal;
   borrow_pct: Decimal;
+  /** To borrow shares sold short. */
+  short_pct: Decimal;
   cash: Decimal;
   equity: Decimal;
   initial: Decimal;

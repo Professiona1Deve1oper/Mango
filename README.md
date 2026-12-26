@@ -37,7 +37,7 @@ simulated money.
   reverse what you hold, and "Close all" closes every position at once.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
-  interest, and borrowing from the broker costs it.
+  interest, borrowing from the broker costs it, and so does borrowing shares to sell short.
 - **Settlements:** expiries, exercises, coupons and repo repayments happen by themselves, and those
   still to come are listed with their dates and cash.
 - **Risk:** limits checked before every order, a daily loss limit that then only lets you close
@@ -184,7 +184,7 @@ Conventions worth knowing:
 - Margin uses typical rates, not those of a particular broker. Bought options and shares lower
   it for the options they cover, but other hedges do not.
   In a margin call, Mango blocks new positions but does not close any for you.
-- Interest rates on cash are fixed. They do not follow the simulated market, and there is no
-  fee for borrowing shares to sell short.
+- Interest rates on cash are fixed. They do not follow the simulated market. Borrowing
+  shares to sell short costs the same for every stock, and there are always shares to borrow.
 - Every future settles in cash at its last price.
 - Options use Black-Scholes with European exercise and no dividends.

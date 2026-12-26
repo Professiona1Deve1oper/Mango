@@ -104,9 +104,10 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
       </table>
       <p className="note">
         Trades change cash on the day they are made, but interest starts when they settle, usually the next
-        day. Margin rates are typical ones, not your broker’s, and
-        hedges do not lower them. Cash earns {number(funds.earn_pct, 2, 0)}% a
+        day. Margin rates are typical ones, not your broker’s. Shares and bought options lower
+        them for the options they cover; other hedges do not. Cash earns {number(funds.earn_pct, 2, 0)}% a
         year, and borrowing from the broker costs {number(funds.borrow_pct, 2, 0)}%.
+        Staying short of a stock costs {number(funds.short_pct, 2, 0)}% a year of what the shares are worth.
       </p>
       <table>
         <thead>

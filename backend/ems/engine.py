@@ -715,7 +715,11 @@ class Engine:
                     reason = "The trading day ended"
                 if reason:
                     self.cancel(order.id, reason)
-            for position in list(self.positions.values()):
+            # Stocks first: what they owe is for the nights until now, before options
+            # that expire change how many are held.
+            for position in sorted(
+                self.positions.values(), key=lambda p: p.instrument.asset_class is not AssetClass.EQUITY
+            ):
                 if position.quantity:
                     for entry in self._due(position, today):
                         self._post(entry)
@@ -735,7 +739,14 @@ class Engine:
         def settlement(kind: SettlementKind, text: str, **amounts) -> Settlement:
             return Settlement(kind, i.symbol, held, today, text, **amounts)
 
-        if i.asset_class is AssetClass.BOND:
+        if i.asset_class is AssetClass.EQUITY:
+            nights = (today - self.date).days
+            fee = interest.short_fee(-held * self.quotes[i.symbol].mid, nights)
+            if held < 0 and nights > 0 and fee:
+                text = f"Borrowing the shares for {nights} night{'s' if nights > 1 else ''}"
+                yield settlement(SettlementKind.SHORT_FEE, text, interest=-fee)
+
+        elif i.asset_class is AssetClass.BOND:
             settles = dates.add_settlement_days(today, 1)
             before = dates.add_settlement_days(self.date, 1)
             for paid in an.pricing.coupon_dates(i.maturity, before, settles):

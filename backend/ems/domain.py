@@ -291,6 +291,7 @@ class SettlementKind(StrEnum):
     EXPIRY = "EXPIRY"
     EXERCISE = "EXERCISE"
     ASSIGNMENT = "ASSIGNMENT"
+    SHORT_FEE = "SHORT_FEE"
 
 
 @dataclass(frozen=True)

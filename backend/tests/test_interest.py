@@ -50,6 +50,47 @@ def test_cash_earns_every_night_including_weekends(desk, clock):
     assert desk.engine.account([]).net_pnl == funds.interest
 
 
+def fees(desk):
+    return [
+        (s.symbol, s.interest, s.trade_date.day)
+        for s in desk.engine.settlements if s.kind == "SHORT_FEE"
+    ]  # fmt: skip
+
+
+def test_short_stock_pays_to_borrow_it(desk, clock):
+    desk.quote("AAPL", 240, 240)
+    desk.quote("SPY", 600, 600)
+    desk.send("SELL", 1_000, "AAPL")
+    desk.send("BUY", 1_000, "SPY")
+    clock.set(15, desk)
+    clock.set(15, desk)
+    assert fees(desk) == [("AAPL", D("-2.00"), 15)]  # 0.3% a year on $240,000
+    clock.set(18, desk)
+    desk.quote("AAPL", 480, 480)
+    clock.set(21, desk)  # over a weekend, at the new price
+    assert fees(desk)[1:] == [("AAPL", D("-6.00"), 18), ("AAPL", D("-12.00"), 21)]
+    aapl = desk.engine.positions["AAPL"]
+    assert aapl.carry() == -20
+    pnl = desk.engine.account(desk.engine.position_views()).net_pnl
+    assert desk.engine.funds().equity == STARTING_CASH + pnl
+    desk.send("BUY", 1_000, "AAPL")
+    assert desk.engine.closed_trades()[-1].pnl == -240_000 - 20 - aapl.commission
+    clock.set(22, desk)
+    assert len(fees(desk)) == 3
+
+
+def test_no_fee_before_an_option_opened_the_short(monkeypatch):
+    monkeypatch.setattr(dates, "trade_date", lambda: date(2026, 12, 14))
+    desk = Desk()
+    desk.quote("AAPL", 240, 240)
+    desk.quote("AAPL 270115 230C", 10, 10)
+    desk.send("SELL", 1, "AAPL 270115 230C")
+    monkeypatch.setattr(dates, "trade_date", lambda: date(2027, 1, 19))
+    desk.engine.roll(build_catalog(dates.trade_date()))
+    assert desk.engine.positions["AAPL"].quantity == -100
+    assert fees(desk) == []
+
+
 def test_borrowing_from_the_broker_costs_more(desk, clock):
     desk.quote("UST 10Y", 100, 100)
     desk.send("BUY", 20_000_000, "UST 10Y")

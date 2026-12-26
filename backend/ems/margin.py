@@ -13,7 +13,7 @@ from decimal import Decimal
 from . import dates
 from .analytics import Analytics
 from .domain import ZERO, AssetClass, Instrument, Quote
-from .interest import BORROW_PCT, EARN_PCT
+from .interest import BORROW_PCT, EARN_PCT, SHORT_PCT
 from .risk import Reach
 
 
@@ -177,6 +177,7 @@ class Funds:
     next_interest: Decimal  # due when the next trading day starts, as things stand
     earn_pct: Decimal
     borrow_pct: Decimal
+    short_pct: Decimal  # to borrow shares sold short
     cash: Decimal  # negative when borrowed from the broker
     equity: Decimal  # cash plus the value of everything held
     initial: Decimal
@@ -201,6 +202,7 @@ def funds(
         next_interest=next_interest,
         earn_pct=EARN_PCT,
         borrow_pct=BORROW_PCT,
+        short_pct=SHORT_PCT,
         cash=cash,
         equity=equity,
         initial=total.initial,
