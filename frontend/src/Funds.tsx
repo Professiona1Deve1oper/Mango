@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
-import { post, type Snapshot, type Transfer } from "./api";
+import { type Instrument, post, type Snapshot, type Transfer } from "./api";
+import { Currencies } from "./Currencies";
 import { day, money, number, time } from "./format";
 import { TABS } from "./Market";
 
@@ -48,7 +49,7 @@ function StartOver({ onKeep }: { onKeep: () => void }) {
 }
 
 /** The cash balance, what it is tied up in, and money paid in and out. */
-export function Funds({ snapshot }: { snapshot: Snapshot }) {
+export function Funds({ snapshot, instruments }: { snapshot: Snapshot; instruments: Map<string, Instrument> }) {
   const { funds, account, transfers, cash_interest } = snapshot;
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,6 +152,7 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
           </tr>
         </tbody>
       </table>
+      <Currencies positions={snapshot.positions} market={snapshot.market} instruments={instruments} />
       <p className="note">
         Trades change cash on the day they are made, but interest starts when they settle, usually the next
         day. Margin rates are typical ones, not your broker’s. Shares and bought options lower

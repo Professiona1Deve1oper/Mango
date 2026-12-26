@@ -43,6 +43,7 @@ simulated money.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns
   interest, borrowing from the broker costs it, and so does borrowing shares to sell short.
+  Forex trades are also shown as what you hold and owe in each currency.
 - **Settlements:** expiries, exercises, coupons and repo repayments happen by themselves, and those
   still to come are listed with their dates and cash.
 - **Risk:** limits checked before every order, a daily loss limit that then only lets you close
