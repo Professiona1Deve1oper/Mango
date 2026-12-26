@@ -47,7 +47,7 @@ simulated money.
 - **Settlements:** expiries, exercises, coupons and repo repayments happen by themselves, and those
   still to come are listed with their dates and cash.
 - **Risk:** limits checked before every order, a daily loss limit that then only lets you close
-  positions, value at risk, stress tests, rate risk by maturity, and suggested futures trades to
+  positions, value at risk, stress tests (including short and long yields moving apart), rate risk by maturity, and suggested futures trades to
   hedge the book's stock delta and DV01. Shares and options on the same stock are also added
   up, to show what a move in the price, a move in volatility or a day passing would do.
 - **Results:** P&L by position, product and day, a chart of the total, a calendar of good and bad days, statistics on closed

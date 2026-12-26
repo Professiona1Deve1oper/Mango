@@ -193,6 +193,8 @@ export interface Shock {
   stocks_pct: number;
   volatility_points: number;
   yields_bp: number;
+  /** How much more 10-year yields rise than 2-year ones. */
+  steepen_bp: number;
   repo_bp: number;
   crude_pct: number;
   dollar_pct: number;

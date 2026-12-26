@@ -9,6 +9,7 @@ const PARTS: [keyof Shock, string, string][] = [
   ["stocks_pct", "Stocks", "%"],
   ["volatility_points", "Volatility", " pts"],
   ["yields_bp", "Yields", " bp"],
+  ["steepen_bp", "10y over 2y yields", " bp"],
   ["repo_bp", "Repo", " bp"],
   ["crude_pct", "Oil", "%"],
   ["dollar_pct", "Dollar", "%"],

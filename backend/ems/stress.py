@@ -23,10 +23,18 @@ Percent = Annotated[float, Field(ge=-95, le=500)]
 class Shock:
     stocks_pct: Percent = 0
     volatility_points: Annotated[float, Field(ge=-100, le=300)] = 0
-    yields_bp: Annotated[float, Field(ge=-1000, le=2000)] = 0
+    yields_bp: Annotated[float, Field(ge=-1000, le=2000)] = 0  # all of them alike
+    # How much more 10-year yields and longer ones rise than 2-year ones, on top of that.
+    # Half of it is a rise in long yields, and half a fall in short ones.
+    steepen_bp: Annotated[float, Field(ge=-1000, le=1000)] = 0
     repo_bp: Annotated[float, Field(ge=-1000, le=2000)] = 0
     crude_pct: Percent = 0
     dollar_pct: Percent = 0  # positive: the dollar buys more foreign currency
+
+    def yield_move(self, years: float) -> float:
+        """In basis points, for a yield with this long to run."""
+        along = (min(max(years, 2), 10) - 2) / 8  # 0 at two years, 1 at ten
+        return self.yields_bp + self.steepen_bp * (along - 0.5)
 
 
 SCENARIOS = {
@@ -34,6 +42,8 @@ SCENARIOS = {
     "Stock rally": Shock(stocks_pct=10, volatility_points=-4),
     "Yields up 1%": Shock(yields_bp=100),
     "Yields down 1%": Shock(yields_bp=-100),
+    "Long yields up, short down": Shock(steepen_bp=100),
+    "Short yields up, long down": Shock(steepen_bp=-100),
     "Repo squeeze": Shock(repo_bp=150),
     "Oil down 30%": Shock(crude_pct=-30),
     "Dollar up 10%": Shock(dollar_pct=10),
@@ -73,11 +83,13 @@ def _shocked_price(
             yield_pct = analytics[i.symbol].yield_pct
             if yield_pct is None:  # about to be repaid
                 return price
+            settle = an.settle_date(i)
+            moved = shock.yield_move((i.maturity - settle).days / 365.25)
             return pricing.bond_price(
-                float(i.coupon), i.maturity, an.settle_date(i), yield_pct + shock.yields_bp / 100
+                float(i.coupon), i.maturity, settle, yield_pct + moved / 100
             )
         case AssetClass.YIELD:
-            return price + shock.yields_bp / 100
+            return price + shock.yield_move(10) / 100
         case AssetClass.REPO:
             return price + shock.repo_bp / 100
         case AssetClass.FX:
@@ -85,7 +97,7 @@ def _shocked_price(
             return price * dollar if i.symbol.startswith("USD/") else price / dollar
         case AssetClass.FUTURE:
             if i.fixed_dv01 is not None:
-                return price - shock.yields_bp * float(i.fixed_dv01 / i.multiplier)
+                return price - shock.yield_move(10) * float(i.fixed_dv01 / i.multiplier)
             return price * (stocks if i.symbol.startswith("ES") else 1 + shock.crude_pct / 100)
     raise ValueError(f"No stress model for {i.symbol}")
 

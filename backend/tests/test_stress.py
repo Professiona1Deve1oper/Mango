@@ -68,3 +68,26 @@ def test_fx_in_dollars(desk):
     assert total(desk, dollar_pct=10) == pytest.approx(-10_000)
     desk.send("BUY", 100_000, "USD/JPY")
     assert total(desk, dollar_pct=10) == pytest.approx(D(-10_000) + D(100_000) * 15 / 165)
+
+
+def test_yields_that_move_apart():
+    shock = Shock(yields_bp=10, steepen_bp=100)
+    assert [shock.yield_move(years) for years in (0.1, 2, 6, 10, 30)] == [-40, -40, 10, 60, 60]
+
+
+def test_a_steeper_curve_pays_those_long_the_short_end(desk):
+    for symbol in ("UST 2Y", "UST 30Y"):
+        desk.quote(symbol, 100, 100)
+    desk.send("BUY", 1_000_000, "UST 2Y")
+    short_end = total(desk, steepen_bp=100)
+    assert short_end == pytest.approx(total(desk, yields_bp=-50), rel=D("0.02")) and short_end > 0
+    desk.send("SELL", 100_000, "UST 30Y")
+    assert total(desk, steepen_bp=100) > short_end
+    assert total(desk, steepen_bp=-100) < 0
+
+
+def test_yield_futures_count_as_ten_years(desk):
+    y10 = desk.symbol("10Y")
+    desk.quote(y10, 4, 4)
+    desk.send("BUY", 1, y10)
+    assert total(desk, steepen_bp=100) == pytest.approx(500)
