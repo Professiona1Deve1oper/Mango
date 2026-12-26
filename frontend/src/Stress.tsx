@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
-import { type Position, post, type Shock, type StressResult } from "./api";
+import { type Instrument, type Position, post, type Shock, type StressResult } from "./api";
 import { money, number, tone } from "./format";
 import { TABS } from "./Market";
+import { RateRisk } from "./RateRisk";
 import { ValueAtRisk } from "./ValueAtRisk";
 
 const PARTS: [keyof Shock, string, string][] = [
@@ -18,7 +19,12 @@ const describe = (shock: Shock) =>
     .map(([key, label, unit]) => `${label} ${shock[key] > 0 ? "+" : ""}${number(shock[key], 2, 0)}${unit}`)
     .join(", ");
 
-export function Stress({ results, positions }: { results: StressResult[]; positions: Position[] }) {
+export function Stress({ results, positions, instruments, today }: {
+  results: StressResult[];
+  positions: Position[];
+  instruments: Map<string, Instrument>;
+  today: string;
+}) {
   const [custom, setCustom] = useState<StressResult>();
   const [inputs, setInputs] = useState<Partial<Record<keyof Shock, string>>>({});
   const [error, setError] = useState<string>();
@@ -73,6 +79,7 @@ export function Stress({ results, positions }: { results: StressResult[]; positi
           ))}
         </tbody>
       </table>
+      <RateRisk positions={positions} instruments={instruments} today={today} />
     </>
   );
 }
