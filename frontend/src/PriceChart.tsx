@@ -1,6 +1,6 @@
 import { type FormEvent, type PointerEvent, useEffect, useState } from "react";
-import { type Alert, type Instrument, post, remove } from "./api";
-import { price, snapToTick, time } from "./format";
+import { type Alert, type Fill, type Instrument, post, remove } from "./api";
+import { price, quantity, sideLabel, snapToTick, time } from "./format";
 import { Star } from "./Star";
 import { useWidth } from "./useWidth";
 
@@ -24,6 +24,8 @@ interface Props {
   mid: number;
   /** What the position was opened at, if there is one. */
   average: number | undefined;
+  /** The latest ones, in any instrument. */
+  fills: Fill[];
   watched: boolean;
   /** Those still waiting. */
   alerts: Alert[];
@@ -34,7 +36,7 @@ export function PriceChart(props: Props) {
   return <Chart key={`${props.instrument.symbol} ${span}`} {...props} span={span} onSpan={setSpan} />;
 }
 
-function Chart({ instrument: i, mid, average, watched, alerts, span, onSpan }: Props & {
+function Chart({ instrument: i, mid, average, fills, watched, alerts, span, onSpan }: Props & {
   span: Span;
   onSpan: (span: Span) => void;
 }) {
@@ -82,6 +84,11 @@ function Chart({ instrument: i, mid, average, watched, alerts, span, onSpan }: P
   let low = Math.min(...values);
   let high = Math.max(...values);
   const caption = `${name}, low ${price(low, i)}, high ${price(high, i)}`;
+  const start = points[0]![0];
+  const end = points.at(-1)![0];
+  const trades = tradesOf(fills.filter((f) => f.symbol === i.symbol && Date.parse(f.ts) >= start));
+  low = Math.min(low, ...trades.map((t) => t.price));
+  high = Math.max(high, ...trades.map((t) => t.price));
   // Show the average cost when it is near enough not to flatten the line.
   const range = high - low || Number(i.tick) * 4;
   const showAverage = average !== undefined && average > low - range * 2 && average < high + range * 2;
@@ -93,18 +100,23 @@ function Chart({ instrument: i, mid, average, watched, alerts, span, onSpan }: P
   low -= room;
   high += room;
 
-  const start = points[0]![0];
-  const end = points.at(-1)![0];
   const x = (at: number) => PAD.left + ((at - start) / (end - start)) * (W - PAD.left - PAD.right);
   const y = (v: number) => PAD.top + ((high - v) / (high - low)) * (H - PAD.top - PAD.bottom);
   const last = points.at(-1)!;
   const active = hover === undefined ? undefined : points[Math.min(hover, points.length - 1)]!;
 
+  const nearest = (at: number) => {
+    const next = points.findIndex(([t]) => t >= at);
+    if (next <= 0) return next === 0 ? 0 : points.length - 1;
+    return at - points[next - 1]![0] < points[next]![0] - at ? next - 1 : next;
+  };
+  const nearby = active
+    ? trades.filter((t) => points[nearest(t.at)] === active || Math.abs(x(t.at) - x(active[0])) < 7)
+    : [];
+
   function track(event: PointerEvent<SVGSVGElement>) {
     const at = start + ((event.nativeEvent.offsetX - PAD.left) / (W - PAD.left - PAD.right)) * (end - start);
-    const next = points.findIndex(([t]) => t >= at);
-    if (next <= 0) setHover(next === 0 ? 0 : points.length - 1);
-    else setHover(at - points[next - 1]![0] < points[next]![0] - at ? next - 1 : next);
+    setHover(nearest(at));
   }
 
   // Keep the end label and the average label from overlapping.
@@ -136,6 +148,11 @@ function Chart({ instrument: i, mid, average, watched, alerts, span, onSpan }: P
         )}
         <path className="line" d={points.map(([at, v], n) =>
           `${n && at - points[n - 1]![0] < GAP ? "L" : "M"}${x(at)},${y(v)}`).join("")} />
+        {trades.map((t) => (
+          // Points up for a buy and down for a sell, with the tip at the price.
+          <path key={t.id} className={`trade ${t.side.toLowerCase()}`}
+            d={`M${x(t.at)},${y(t.price)}l6,${t.side === "BUY" ? 10 : -10}h-12z`} />
+        ))}
         {active && (
           <line className="crosshair" x1={x(active[0])} x2={x(active[0])} y1={PAD.top} y2={H - PAD.bottom} />
         )}
@@ -145,10 +162,37 @@ function Chart({ instrument: i, mid, average, watched, alerts, span, onSpan }: P
       {active && (
         <div className="tip" style={{ top: 8, ...(x(active[0]) > W / 2 ? { right: W - x(active[0]) + 24 } : { left: x(active[0]) + 24 }) }}>
           <strong>{price(active[1], i)}</strong> {moment(active[0], span)}
+          {nearby.map((t) => (
+            <div key={t.id}>{sideLabel(t.side, i)} {quantity(t.quantity)} at {price(t.price, i)}</div>
+          ))}
         </div>
       )}
     </figure>
   );
+}
+
+interface Trade {
+  id: string;
+  at: number;
+  side: Fill["side"];
+  quantity: number;
+  price: number;
+}
+
+/** One mark for each order, at its average price, as an order can fill in many pieces. */
+function tradesOf(fills: Fill[]): Trade[] {
+  const orders = new Map<string, Trade>();
+  for (const f of fills) {
+    const id = f.order_id || f.execution_id;
+    const size = Number(f.quantity);
+    const t = orders.get(id) ?? { id, at: 0, side: f.side, quantity: 0, price: 0 };
+    const total = t.quantity + size;
+    orders.set(id, {
+      ...t, at: Math.max(t.at, Date.parse(f.ts)), quantity: total,
+      price: (t.price * t.quantity + Number(f.price) * size) / total,
+    });
+  }
+  return [...orders.values()];
 }
 
 function moment(at: number, span: Span) {

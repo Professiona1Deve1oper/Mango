@@ -118,7 +118,7 @@ export function App() {
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
           selected={instrument.symbol}
-          waiting={tab !== "WATCHLIST" && !!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts}
+          waiting={tab !== "WATCHLIST" && !!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts} fills={snapshot.fills}
           watchlist={snapshot.watchlist} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}

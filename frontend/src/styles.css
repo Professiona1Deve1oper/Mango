@@ -115,6 +115,9 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .charts .crosshair { stroke: var(--muted); }
 .charts .line { fill: none; stroke: var(--buy); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .charts .dot { fill: var(--buy); stroke: var(--surface); stroke-width: 2; }
+.charts .trade { stroke: var(--surface); stroke-width: 1.5; }
+.charts .trade.buy { fill: var(--buy); }
+.charts .trade.sell { fill: var(--sell); }
 .charts g:focus { outline: none; }
 
 @media (max-width: 900px) {

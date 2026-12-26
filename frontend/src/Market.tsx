@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Alert, AssetClass, Instrument, MarketRow, Position, Side } from "./api";
+import type { Alert, AssetClass, Fill, Instrument, MarketRow, Position, Side } from "./api";
 import { day, money, number, price, quantity } from "./format";
 import { OptionChain } from "./OptionChain";
 import { PriceChart } from "./PriceChart";
@@ -76,11 +76,12 @@ interface Props {
   waiting: boolean;
   position: Position | undefined;
   alerts: Alert[];
+  fills: Fill[];
   watchlist: string[];
   onPick: (symbol: string, side?: Side) => void;
 }
 
-export function Market({ instruments, rows, tab, onTab, selected, waiting, position, alerts, watchlist, onPick }: Props) {
+export function Market({ instruments, rows, tab, onTab, selected, waiting, position, alerts, fills, watchlist, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
     return i && row.listed ? [{ i, row }] : [];
@@ -165,7 +166,7 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
       <div className="charts">
         {tab === "YIELD" && <YieldCurve points={curve} />}
         {current && (
-          <PriceChart key={selected} instrument={current.i} watched={watchlist.includes(selected)} mid={mid(current.row)}
+          <PriceChart key={selected} instrument={current.i} watched={watchlist.includes(selected)} fills={fills} mid={mid(current.row)}
             alerts={alerts.filter((a) => a.symbol === selected && !a.reached_at)}
             average={position && Number(position.quantity) ? Number(position.average_price) : undefined} />
         )}
