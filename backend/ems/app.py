@@ -35,6 +35,7 @@ from .algos import (
 )
 from .alpaca import AlpacaPaper, BrokerStatus
 from .analytics import Analytics
+from .costs import CostGroup
 from .domain import (
     AmendRequest,
     AssetClass,
@@ -851,6 +852,11 @@ def create_app(
     async def trade_groups() -> list[TradeGroup]:
         """How closed trades have done by product, direction and holding time."""
         return breakdown(engine.closed_trades(), engine.instruments)
+
+    @app.get("/api/costs")
+    async def costs() -> list[CostGroup]:
+        """What trading has cost, in all, by how orders were sent and by product."""
+        return engine.costs()
 
     @app.get("/api/backups")
     async def backups() -> Backups | None:

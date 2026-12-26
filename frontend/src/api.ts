@@ -258,6 +258,18 @@ export interface TradeStats {
   total: Decimal;
 }
 
+/** What trading has cost, in USD. */
+export interface CostGroup {
+  /** Empty for the total. */
+  by: string;
+  name: string;
+  orders: number;
+  traded: Decimal;
+  /** Against the mid price when each order was entered. Negative if fills were better. */
+  slippage: Decimal;
+  fees: Decimal;
+}
+
 export interface TradeGroup {
   by: string;
   name: string;

@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from . import analytics as an
 from . import dates, interest, margin, risk, stress, value_at_risk
+from .costs import CostGroup, costs
 from .domain import (
     ZERO,
     AmendRequest,
@@ -1076,6 +1077,12 @@ class Engine:
             lambda currency: an.usd_rate(currency, self.quotes),
             lambda order_id: self.orders[order_id].note,
         )
+
+    def costs(self) -> list[CostGroup]:
+        return costs(
+            self.orders.values(), self.fills, self.instruments,
+            lambda currency: an.usd_rate(currency, self.quotes),
+        )  # fmt: skip
 
     def position_views(self) -> list[PositionView]:
         views = []

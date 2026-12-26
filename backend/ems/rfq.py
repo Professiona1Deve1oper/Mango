@@ -15,6 +15,7 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from .domain import (
+    DEALER_VENUE,
     Amount,
     AssetClass,
     ExecutionReport,
@@ -82,7 +83,7 @@ class UnknownRfq(Exception):
 class DealerVenue:
     """Fills an order in full at the price the dealer quoted."""
 
-    name = "SIM-DEALERS"
+    name = DEALER_VENUE
     ends_day_orders = False
 
     def connect(self, on_report: ReportHandler) -> None:

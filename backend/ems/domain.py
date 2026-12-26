@@ -9,6 +9,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, Field, model_validator
 
 ZERO = Decimal(0)
+DEALER_VENUE = "SIM-DEALERS"  # where accepted dealer quotes trade
 
 
 def now() -> datetime:

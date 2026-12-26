@@ -1,5 +1,5 @@
 import { Fragment, type PointerEvent, useEffect, useState } from "react";
-import { type ClosedTrade, type Day, get, type Instrument, type Snapshot, type TradeGroup } from "./api";
+import { type ClosedTrade, type CostGroup, type Day, get, type Instrument, type Snapshot, type TradeGroup } from "./api";
 import { day, money, number, pnl, quantity, time, tone } from "./format";
 import { Calendar } from "./Calendar";
 import { TABS } from "./Market";
@@ -35,6 +35,7 @@ export function Performance({ snapshot, instruments }: { snapshot: Snapshot; ins
       <h3>By day</h3>
       <Days rows={days} />
       <Groups trades={s.trades} />
+      <Costs latest={snapshot.fills[0]?.execution_id} />
       <h3>Closed trades</h3>
       <Trades rows={closed_trades} />
     </div>
@@ -112,6 +113,59 @@ function TotalChart({ days }: { days: Day[] }) {
   );
 }
 
+const nameOf = (g: { name: string }) => TABS.find((t) => t.id === g.name)?.label ?? g.name;
+
+/** What trading itself has cost. `latest` is the last fill. */
+function Costs({ latest }: { latest: string | undefined }) {
+  const [groups, setGroups] = useState<CostGroup[]>([]);
+  useEffect(() => {
+    if (!latest) return setGroups([]);
+    let stale = false;
+    get<CostGroup[]>("/api/costs").then((g) => !stale && setGroups(g)).catch(() => {}); // the next fill tries again
+    return () => {
+      stale = true;
+    };
+  }, [latest]);
+  if (!groups.length) return null;
+  return (
+    <>
+      <h3>What trading costs</h3>
+      <table>
+        <thead>
+          <tr>
+            <th className="text">Orders that filled</th><th>Orders</th><th>Traded</th>
+            <th title="What you paid above, or received below, the mid price when each order was entered">Against the mid price</th>
+            <th>Fees</th><th>Cost</th><th>Per $10,000 traded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g, n) => {
+            const all = Number(g.slippage) + Number(g.fees);
+            return (
+              <Fragment key={`${g.by} ${g.name}`}>
+                {g.by !== (groups[n - 1]?.by ?? "") && <tr><td className="text muted" colSpan={7}>{g.by}</td></tr>}
+                <tr>
+                  <td className="text"><strong>{nameOf(g)}</strong></td>
+                  <td>{number(g.orders)}</td>
+                  <td>{money(g.traded)}</td>
+                  <td>{money(g.slippage, 2)}</td>
+                  <td>{money(g.fees, 2)}</td>
+                  <td><strong>{money(all, 2)}</strong></td>
+                  <td>{Number(g.traded) ? money((all / Number(g.traded)) * 10_000, 2) : ""}</td>
+                </tr>
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="note">
+        A negative cost means the fills were better than the mid price. Limit orders can look cheaper than they
+        are, because those that never filled are not counted.
+      </p>
+    </>
+  );
+}
+
 /** Which kinds of trade have made money. `trades` is how many have closed. */
 function Groups({ trades }: { trades: number }) {
   const [groups, setGroups] = useState<TradeGroup[]>([]);
@@ -124,7 +178,6 @@ function Groups({ trades }: { trades: number }) {
     };
   }, [trades]);
   if (!groups.length) return null;
-  const nameOf = (g: TradeGroup) => TABS.find((t) => t.id === g.name)?.label ?? g.name;
   return (
     <>
       <h3>What has worked</h3>
