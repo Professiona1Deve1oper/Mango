@@ -48,6 +48,7 @@ from .domain import (
     Side,
     Transfer,
     now,
+    side_label,
 )
 from .engine import (
     Account,
@@ -190,6 +191,11 @@ class KillSwitch(BaseModel):
 snapshot_json = TypeAdapter(Snapshot)
 quotes_json = TypeAdapter(list[Quote])
 account_json = TypeAdapter(Account)
+
+
+def matches(words: str, text: str) -> bool:
+    text = text.lower()
+    return all(word in text for word in words.lower().split())
 
 
 def _ms(at: datetime) -> int:
@@ -482,6 +488,19 @@ class Simulation:
         fresh.history = self.history
         return fresh, copy
 
+    def about(self, entry: Order | Fill) -> str:
+        """What a search looks through, in the words used on screen."""
+        i = self.engine.instruments.get(entry.symbol)
+        is_fill = isinstance(entry, Fill)
+        order = self.engine.orders.get(entry.order_id) if is_fill else entry
+        verb = side_label(entry.side, i.asset_class if i else None)
+        at = (entry.ts if is_fill else entry.created_at).astimezone()
+        parts = [entry.symbol, i.name if i else "", verb, f"{at.day} {at:%b %Y}"]
+        if order:
+            status = "" if is_fill else order.status.replace("_", " ").replace("CANCELED", "cancelled")
+            parts += [order.id, order.algo_id or "", order.type, status, order.note]
+        return " ".join(parts)
+
     def save_market(self) -> None:
         account = self.engine.account(self.engine.position_views())
         self.store.save_day(self.engine.date.isoformat(), account_json.dump_json(account).decode())
@@ -604,6 +623,17 @@ def create_app(
             body, media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )  # fmt: skip
+
+    @app.get("/api/find/orders")
+    async def find_orders(words: str) -> list[Order]:
+        """The latest orders that match every word, from the full history."""
+        found = (o for o in reversed(engine.orders.values()) if matches(words, simulation.about(o)))
+        return list(itertools.islice(found, HISTORY))
+
+    @app.get("/api/find/fills")
+    async def find_fills(words: str) -> list[Fill]:
+        found = (f for f in reversed(engine.fills) if matches(words, simulation.about(f)))
+        return list(itertools.islice(found, HISTORY))
 
     @app.get("/statement/{day}", response_class=HTMLResponse)
     async def day_statement(day: date) -> str:

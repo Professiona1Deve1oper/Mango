@@ -46,7 +46,7 @@ simulated money.
   hedge the book's stock delta and DV01.
 - **Results:** P&L by position, product and day, a chart of the total, statistics on closed
   trades such as the share that won, notes on why you made each trade, a statement for each day to print or
-  save as PDF, and CSV downloads.
+  save as PDF, a search through all orders and fills, and CSV downloads.
 
 ## Run it
 

@@ -37,6 +37,13 @@ class Side(StrEnum):
         return 1 if self is Side.BUY else -1
 
 
+def side_label(side: Side, asset: AssetClass | None) -> str:
+    """What a side is called on screen."""
+    if asset is AssetClass.REPO:
+        return "Borrow" if side is Side.BUY else "Lend"
+    return "Buy" if side is Side.BUY else "Sell"
+
+
 class OrderType(StrEnum):
     MARKET = "MARKET"
     LIMIT = "LIMIT"

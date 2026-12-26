@@ -40,6 +40,12 @@ export const tone = (value: string | number) =>
   Math.abs(Number(value)) < 0.005 ? "" : Number(value) > 0 ? "gain" : "loss";
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB");
+/** The time, with the date in front if it was not today. */
+export function moment(iso: string): string {
+  const at = new Date(iso);
+  if (at.toDateString() === new Date().toDateString()) return time(iso);
+  return `${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time(iso)}`;
+}
 
 /** Calendar dates carry no time zone, so format them as UTC to avoid a shift. */
 export const day = (iso: string) =>

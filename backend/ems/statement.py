@@ -6,7 +6,7 @@ from decimal import Decimal
 from html import escape
 
 from . import dates
-from .domain import ZERO, AssetClass, Fill, Instrument, Settlement, SettlementKind, Side
+from .domain import ZERO, AssetClass, Fill, Instrument, Settlement, SettlementKind, side_label
 from .engine import Engine
 from .positions import Position
 
@@ -63,12 +63,6 @@ def _price(value: Decimal, i: Instrument) -> str:
     unit = "%" if i.asset_class in (AssetClass.REPO, AssetClass.YIELD) else ""
     digits = min(max(-i.tick.normalize().as_tuple().exponent, 2), 5)  # as on screen
     return f"{value:,.{digits}f}{unit}"
-
-
-def _side(side: Side, i: Instrument) -> str:
-    if i.asset_class is AssetClass.REPO:
-        return "Borrow" if side is Side.BUY else "Lend"
-    return "Buy" if side is Side.BUY else "Sell"
 
 
 def _table(title: str, heads: str, rows: Iterable[tuple[str, ...]], empty: str, total=False) -> str:
@@ -130,7 +124,7 @@ def render(engine: Engine, day, simulated: bool) -> str:
         "<Time|<Order|<Side|<Instrument|Quantity|Price|Fee|<<Note",
         [
             (
-                f"{f.ts.astimezone():{clock}}", f.order_id, _side(f.side, i := instruments[f.symbol]),
+                f"{f.ts.astimezone():{clock}}", f.order_id, side_label(f.side, (i := instruments[f.symbol]).asset_class),
                 f.symbol, _quantity(f.quantity), _price(f.price, i), money(f.commission),
                 e.orders[f.order_id].note if f.order_id else "From an option",
             )

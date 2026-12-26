@@ -55,6 +55,27 @@ def test_notes(client):
     assert client.put("/api/orders/nope/note", json={"note": "x"}).status_code == 404
 
 
+def test_finding_orders_and_fills(client):
+    def find(what, words):
+        return [o.get("id") or o["order_id"] for o in
+                client.get(f"/api/find/{what}", params={"words": words}).json()]  # fmt: skip
+
+    def send(id, **changes):
+        return client.post("/api/orders", json=order(client_order_id=id, **changes)).json()["id"]
+
+    first = send("1")
+    resting = send("2", type="LIMIT", limit_price="1")
+    client.post(f"/api/orders/{resting}/cancel")
+    sold = send("3", symbol="SPY", side="SELL")
+    client.put(f"/api/orders/{first}/note", json={"note": "After Earnings"})
+    assert find("orders", "") == [sold, resting, first]
+    assert find("orders", "apple") == [resting, first]
+    assert find("orders", "aapl cancelled") == [resting]
+    assert find("orders", "EARNINGS buy") == find("fills", "earnings") == [first]
+    assert find("fills", "sell spy") == [sold]
+    assert find("orders", "apple sell") == find("fills", "nothing like it") == []
+
+
 def test_longer_charts_survive_a_restart(monkeypatch):
     clock = [datetime(2026, 12, 14, 15, tzinfo=UTC)]
     tick = SimulatedMarket.tick

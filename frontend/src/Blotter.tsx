@@ -15,12 +15,13 @@ import { Basket } from "./Basket";
 import { Broker } from "./Broker";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { Funds } from "./Funds";
+import { useFound } from "./useFound";
 import { NoteForm } from "./NoteForm";
 import { Performance } from "./Performance";
 import { Risk } from "./Risk";
 import { Settlements } from "./Settlements";
 import { Stress } from "./Stress";
-import { cost, day, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
+import { cost, day, moment, money, number, pnl, price, quantity, sideLabel, snapToTick, time, tone, trim } from "./format";
 
 const STATUS: Record<Order["status"], string> = {
   PENDING_NEW: "Sending",
@@ -48,6 +49,11 @@ interface Props {
 export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: Props) {
   const [tab, setTab] = useState<Tab>("positions");
   const [closing, setClosing] = useState(false);
+  const [words, setWords] = useState("");
+  const foundOrders = useFound<Order>("orders", tab === "orders" ? words : "", snapshot.orders[0]?.id);
+  const foundFills = useFound<Fill>("fills", tab === "fills" ? words : "", snapshot.fills[0]?.execution_id);
+  // Those still working change after they were found.
+  const current = new Map(snapshot.orders.map((o) => [o.id, o]));
   const working = snapshot.orders.filter((o) => CANCELLABLE.includes(o.status)).length;
   const running = snapshot.algos.filter((a) => a.algo.status === "RUNNING").length;
   const waiting = snapshot.alerts.filter((a) => !a.reached_at).length;
@@ -78,11 +84,16 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
       <div className="tabrow">
         <nav className="tabs" aria-label="Blotter">
           {tabs.map(([id, label]) => (
-            <button key={id} aria-current={id === tab} onClick={() => setTab(id)}>
+            <button key={id} aria-current={id === tab} onClick={() => { setTab(id); setWords(""); }}>
               {label}
             </button>
           ))}
         </nav>
+        {(tab === "orders" || tab === "fills") && (
+          <input type="search" className="find" placeholder={`Find in all ${tab}`} aria-label={`Find in all ${tab}`}
+            title="Symbol, name, side, status, date or words from your notes" value={words}
+            onChange={(e) => setWords(e.target.value)} />
+        )}
         {((tab === "orders" && working > 0) || (tab === "algos" && running > 0)) && (
           <button className="action" title="Cancels every working order and algorithm" onClick={() => run("/api/cancel-all")}>
             Cancel all
@@ -108,14 +119,15 @@ export function Blotter({ instruments, snapshot, onClose, onTicket, onError }: P
           <Positions rows={positions} instruments={instruments} algos={snapshot.algos} listed={listed} onClose={onClose} />
         )}
         {tab === "orders" && (
-          <Orders rows={snapshot.orders} instruments={instruments}
+          <Orders rows={foundOrders?.map((o) => current.get(o.id) ?? o) ?? snapshot.orders} searching={!!foundOrders}
+            instruments={instruments}
             onCancel={(id) => run(`/api/orders/${id}/cancel`)} />
         )}
         {tab === "algos" && (
           <Algos rows={snapshot.algos} instruments={instruments}
             onCancel={(id) => run(`/api/algos/${id}/cancel`)} />
         )}
-        {tab === "fills" && <Fills rows={snapshot.fills} instruments={instruments} />}
+        {tab === "fills" && <Fills rows={foundFills ?? snapshot.fills} searching={!!foundFills} instruments={instruments} />}
         {tab === "risk" && <Risk limits={snapshot.limits} usage={snapshot.usage} today={Number(snapshot.days[0]?.net_pnl ?? 0)} />}
         {tab === "stress" && <Stress results={snapshot.stress} positions={positions} />}
         {tab === "basket" && <Basket instruments={instruments} market={snapshot.market} />}
@@ -319,13 +331,15 @@ function ProtectForm({ position, instrument: i, onDone }: {
   );
 }
 
-function Orders({ rows, instruments, onCancel }: {
+function Orders({ rows, searching, instruments, onCancel }: {
   rows: Order[];
+  searching: boolean;
   instruments: Map<string, Instrument>;
   onCancel: (id: string) => void;
 }) {
   const [open, setOpen] = useState<string>();
   const [amending, setAmending] = useState<string>();
+  if (!rows.length && searching) return <p className="empty">No order matches.</p>;
   if (!rows.length) return <p className="empty">No orders yet. Pick an instrument and use the ticket.</p>;
   return (
     <table>
@@ -354,7 +368,7 @@ function Orders({ rows, instruments, onCancel }: {
                   {o.algo_id && <span className="muted"> {o.algo_id}</span>}
                   {o.note && <small>{o.note}</small>}
                 </td>
-                <td className="text">{time(o.created_at)}</td>
+                <td className="text">{moment(o.created_at)}</td>
                 <td className="text"><SideTag side={o.side} instrument={i} /></td>
                 <td className="text"><strong>{o.symbol}</strong></td>
                 <td>{quantity(o.quantity)}</td>
@@ -445,7 +459,7 @@ function Algos({ rows, instruments, onCancel }: {
           return (
             <tr key={algo.id}>
               <td className="text">{algo.id}</td>
-              <td className="text">{time(algo.created_at)}</td>
+              <td className="text">{moment(algo.created_at)}</td>
               <td className="text"><SideTag side={r.side} instrument={i} /></td>
               <td className="text"><strong>{r.symbol}</strong></td>
               <td className="text">
@@ -522,7 +536,12 @@ function AmendForm({ order, instrument: i, onDone }: {
   );
 }
 
-function Fills({ rows, instruments }: { rows: Fill[]; instruments: Map<string, Instrument> }) {
+function Fills({ rows, searching, instruments }: {
+  rows: Fill[];
+  searching: boolean;
+  instruments: Map<string, Instrument>;
+}) {
+  if (!rows.length && searching) return <p className="empty">No fill matches.</p>;
   if (!rows.length) return <p className="empty">No fills yet.</p>;
   return (
     <table>
@@ -539,7 +558,7 @@ function Fills({ rows, instruments }: { rows: Fill[]; instruments: Map<string, I
           if (!i) return null;
           return (
             <tr key={f.execution_id}>
-              <td className="text">{time(f.ts)}</td>
+              <td className="text">{moment(f.ts)}</td>
               <td className="text">{f.order_id || "Exercise"}</td>
               <td className="text"><SideTag side={f.side} instrument={i} /></td>
               <td className="text"><strong>{f.symbol}</strong></td>
