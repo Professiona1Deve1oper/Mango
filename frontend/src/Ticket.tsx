@@ -17,6 +17,7 @@ import {
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, number, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { useKeys } from "./keys";
+import { averagePrice, ladder } from "./ladder";
 import { NoteForm } from "./NoteForm";
 import { lossPerUnit, sizeFor } from "./sizing";
 import { useMargin } from "./useMargin";
@@ -32,7 +33,7 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
 };
 
 /** Exits are set up from a position instead. */
-type TicketStrategy = Exclude<Strategy, "EXIT" | "CLOSE"> | "AT" | "RFQ" | "NONE";
+type TicketStrategy = Exclude<Strategy, "EXIT" | "CLOSE"> | "AT" | "LADDER" | "RFQ" | "NONE";
 
 interface Result {
   ok: boolean;
@@ -85,6 +86,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
   const [shown, setShown] = useState("");
   const [when, setWhen] = useState({ symbol: i.symbol, price: "" });
   const [time, setTime] = useState("");
+  const [lastPrice, setLastPrice] = useState("");
+  const [count, setCount] = useState("5");
   const [protect, setProtect] = useState(false);
   const [exit, setExit] = useExitDraft();
   const [worth, setWorth] = useState("");
@@ -111,6 +114,12 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
   const canStop = i.asset_class !== "BOND" && !isRepo;
   // Only for orders that open or add to a position.
   const canProtect = ["NONE", "WAIT", "AT"].includes(strategy) && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
+  const rungs = strategy === "LADDER"
+    ? ladder({
+        quantity: Number(quantity), lot: Number(i.lot), from: Number(level), to: Number(lastPrice),
+        tick: Number(i.tick), count: Number(count),
+      })
+    : undefined;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
   // What else is held can lower it for options, so the server works that out.
@@ -180,8 +189,9 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
       setLevel("");
       return;
     }
-    // An iceberg rests at a limit; no algorithm uses stops or yields.
-    if (next === "ICEBERG" && type !== "LIMIT") {
+    if (next === "LADDER" && tif !== "DAY") setTif("GTC");
+    // An iceberg and a ladder rest at a limit; no algorithm uses stops or yields.
+    if ((next === "ICEBERG" || next === "LADDER") && type !== "LIMIT") {
       setType("LIMIT");
       prefill("LIMIT", false);
     } else if (next !== "NONE" && type === "STOP") {
@@ -194,6 +204,40 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
     if (next === "ICEBERG" && !shown) {
       const lot = Number(i.lot);
       setShown(String(Math.max(Math.round(Number(quantity) / 10 / lot), 1) * lot));
+    }
+  }
+
+  /** Sends every order of the ladder, or none if one would be refused. */
+  async function sendLadder() {
+    if (!Array.isArray(rungs)) return;
+    const orders: OrderRequest[] = rungs.map((r) => ({
+      symbol: i.symbol, side, type: "LIMIT", quantity: String(r.quantity), limit_price: String(r.price), time_in_force: tif,
+    }));
+    const body = JSON.stringify(orders);
+    // As for one order: after a lost answer, the same ids cannot trade twice.
+    const again = unanswered.current?.body === body;
+    const id = again ? unanswered.current!.id : crypto.randomUUID();
+    const requests = orders.map((o, n) => ({ ...o, client_order_id: `${id}-${n}` }));
+    setBusy(true);
+    setResult(undefined);
+    try {
+      const problem = again ? undefined : (await post<(string | null)[]>("/api/basket/check", requests)).find((p) => p);
+      if (problem) {
+        setResult({ ok: false, text: `Nothing was sent: ${problem}` });
+        return;
+      }
+      unanswered.current = { body, id };
+      const sent = await post<Order[]>("/api/basket", requests);
+      unanswered.current = undefined;
+      const refused = sent.filter((o) => o.status === "REJECTED");
+      setResult({
+        ok: !refused.length,
+        text: `Sent ${sent.length - refused.length} orders. Follow them under Orders.${refused.length ? ` ${refused.length} rejected: ${refused[0]!.reason}` : ""}`,
+      });
+    } catch (error) {
+      setResult({ ok: false, text: (error as Error).message });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -211,6 +255,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
       }
       return;
     }
+    if (rungs) return sendLadder();
     const levels = canProtect && protect ? exitLevels(exit) : undefined;
     if (canProtect && protect && !levels) {
       setResult({ ok: false, text: "Give a target, a stop or both, or untick the box" });
@@ -287,7 +332,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
           setType(next);
           prefill(next, byYield);
         }}>
-          {strategy !== "ICEBERG" && <option value="MARKET">Market</option>}
+          {strategy !== "ICEBERG" && strategy !== "LADDER" && <option value="MARKET">Market</option>}
           <option value="LIMIT">Limit</option>
           {canStop && strategy === "NONE" && <option value="STOP">Stop</option>}
         </select>
@@ -340,7 +385,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
       {type !== "MARKET" && (
         <label>
           <span>
-            {type === "STOP" ? "Stop" : "Limit"} {isRate ? "rate" : useYield ? "yield" : "price"}{" "}
+            {type === "STOP" ? "Stop" : strategy === "LADDER" ? "First" : "Limit"} {isRate ? "rate" : useYield ? "yield" : "price"}{" "}
             <em>{isRate || useYield ? "%" : i.currency}</em>
           </span>
           <input inputMode="decimal" type="number" required step="any" value={level}
@@ -356,6 +401,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
           <option value="WAIT">Wait for a price</option>
           <option value="AT">Send at a set time</option>
           <option value="TWAP">Spread over time (TWAP)</option>
+          <option value="LADDER">Split over several prices</option>
           <option value="ICEBERG">Hide the full size (iceberg)</option>
           {canAsk && <option value="RFQ">Ask dealers for quotes (RFQ)</option>}
         </select>
@@ -407,6 +453,31 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
           </label>
         </div>
       )}
+      {rungs && (
+        <>
+          <div className="pair">
+            <label>
+              <span>Last {isRate ? "rate" : "price"} <em>{isRate ? "%" : i.currency}</em></span>
+              <input inputMode="decimal" type="number" required min="0" step="any" value={lastPrice}
+                onChange={(e) => setLastPrice(e.target.value)} onBlur={() => setLastPrice(snapToTick(lastPrice, i.tick))} />
+            </label>
+            <label>
+              <span>Orders</span>
+              <input type="number" required min="2" max="50" step="1" value={count} onChange={(e) => setCount(e.target.value)} />
+            </label>
+          </div>
+          {Array.isArray(rungs) ? (
+            <div className="rungs">
+              <ol>
+                {rungs.map((r) => (
+                  <li key={r.price}>{formatQuantity(r.quantity)} at {price(r.price, i)}</li>
+                ))}
+              </ol>
+              <p className="muted">{price(averagePrice(rungs), i)} on average, if all of them fill</p>
+            </div>
+          ) : lastPrice && <p className="loss">{rungs}</p>}
+        </>
+      )}
       {strategy === "ICEBERG" && (
         <label>
           <span>Show at a time <em>{i.quantity_unit}</em></span>
@@ -415,14 +486,14 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
         </label>
       )}
 
-      {strategy === "NONE" && (
+      {(strategy === "NONE" || rungs) && (
         <label>
           <span>Time in force</span>
           <select value={rests && tif !== "DAY" ? "GTC" : tif} onChange={(e) => setTif(e.target.value as TimeInForce)}>
             <option value="GTC">Until cancelled</option>
             <option value="DAY">Today only</option>
-            {!rests && <option value="IOC">Immediate or cancel</option>}
-            {!rests && <option value="FOK">Fill or kill</option>}
+            {!rests && !rungs && <option value="IOC">Immediate or cancel</option>}
+            {!rests && !rungs && <option value="FOK">Fill or kill</option>}
           </select>
         </label>
       )}
@@ -486,7 +557,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
         <dd>{money(available)}</dd>
       </dl>
 
-      <button className={`submit ${side.toLowerCase()}`} disabled={busy || !!disabled}>
+      <button className={`submit ${side.toLowerCase()}`} disabled={busy || !!disabled || typeof rungs === "string"}>
         {disabled ??
           (asking
             ? "Ask dealers"

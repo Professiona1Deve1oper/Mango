@@ -26,12 +26,13 @@ simulated money.
 - **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send. `?` lists the other keys.
   `b` and `s` switch between buy and sell.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.
-- **Charts:** prices over the last hour, day or week, with your own trades marked. Longer ones cover the time Mango was running.
+- **Charts:** prices over the last hour, day or week, with your own trades and average cost marked, and an
+  average line to show the direction. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
   before you send. Or give the share of your money each stock should have, and Mango works
   out the orders.
 - **Execution:** have an order wait for a set time, or until this or another instrument reaches a price, with a
-  target and stop ready for when it fills, spread it
+  target and stop ready for when it fills, split it over several prices, spread it
   over time (TWAP), hide its full size (iceberg), or ask
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
   price when it was entered.
@@ -50,8 +51,6 @@ simulated money.
   positions, value at risk, stress tests (including short and long yields moving apart), rate risk by maturity, and suggested futures trades to
   hedge the book's stock delta and DV01. Shares and options on the same stock are also added
   up, to show what a move in the price, a move in volatility or a day passing would do, with a chart of the result at any price and date.
-- **Charts:** prices over an hour, a day or a week with your trades and average cost marked, and an average line to
-  show the direction.
 - **Results:** P&L by position, product and day, a chart of the total, a calendar of good and bad days, statistics on closed
   trades such as the share that won, which products, directions and holding times worked, notes on why you made each trade, a statement for each day to print or
   save as PDF, a search through all orders and fills, with
