@@ -132,6 +132,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .amend input:not([type="checkbox"]) { width: 130px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
 .ticket label.check { display: flex; align-items: center; gap: 8px; }
 .ticket .check input { width: auto; }
+.ticket .held { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ticket .exit { display: grid; gap: 12px; padding-left: 12px; border-left: 2px solid var(--line); }
 .action.danger { border-color: var(--loss); color: var(--loss); }
 .performance h3 { font-size: 14px; margin: 0; padding: 16px 16px 2px; }

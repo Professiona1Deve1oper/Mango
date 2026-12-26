@@ -127,6 +127,14 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
     if (size) setQuantity(String(size));
   }, [mostToLose, exit.stop, exit.trailing, level, type, side, protect]);
 
+  // Ways out of what is held, each filling in the side and the quantity.
+  const out = (size: number) => {
+    setSide(held > 0 ? "SELL" : "BUY");
+    setQuantity(String(size));
+    setMostToLose("");
+  };
+  const half = sizeFor(Math.abs(held) / 2, 1, lot);
+
   function prefill(nextType: OrderType, nextByYield: boolean) {
     if (nextType === "MARKET") setLevel("");
     else if (nextType === "LIMIT" && nextByYield) setLevel(row.analytics?.yield_pct?.toFixed(3) ?? "");
@@ -258,6 +266,16 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
           autoFocus={focus} onFocus={(e) => e.target.select()}
           onChange={(e) => { setQuantity(e.target.value); setMostToLose(""); }} />
       </label>
+
+      {held !== 0 && (
+        <p className="held">
+          <span className="muted">You {held > 0 ? "hold" : "are short"} {formatQuantity(Math.abs(held))}</span>
+          <button type="button" className="action" onClick={() => out(Math.abs(held))}>Close</button>
+          {half > 0 && <button type="button" className="action" onClick={() => out(half)}>Half</button>}
+          <button type="button" className="action" title="Close it and open the same size the other way"
+            onClick={() => out(Math.abs(held) * 2)}>Reverse</button>
+        </p>
+      )}
 
       {type === "LIMIT" && i.asset_class === "BOND" && strategy === "NONE" && (
         <label>
