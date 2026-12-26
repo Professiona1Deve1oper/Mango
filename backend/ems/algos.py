@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Annotated, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, model_validator
 
 from .domain import (
     ZERO,
@@ -39,12 +39,14 @@ class Strategy(StrEnum):
     ICEBERG = "ICEBERG"  # rests at a limit, showing only part of its size
     EXIT = "EXIT"  # closes a position at a profit target or a stop
     CLOSE = "CLOSE"  # closes a position now, in pieces if it is large
-    WAIT = "WAIT"  # sends one order once a price is reached
+    WAIT = "WAIT"  # sends one order once a price is reached, or at a set time
 
 
 CLOSING = (Strategy.EXIT, Strategy.CLOSE)
 LASTING = (*CLOSING, Strategy.WAIT)  # those that carry on after a restart
 SLOWEST_RETRY = 60  # seconds, when nothing is filling
+# How long after its time an order may still go, in case Mango was not running.
+LATEST_SEND = timedelta(minutes=5)
 
 
 class AlgoStatus(StrEnum):
@@ -67,7 +69,8 @@ class AlgoRequest(BaseModel):
     slices: Annotated[int, Field(ge=2, le=500)] | None = None
     # Iceberg
     display_quantity: Amount | None = None
-    # Wait: for the mid price of this instrument, often a different one
+    # Wait: for a time, or for the mid price of this instrument, often a different one
+    when_time: AwareDatetime | None = None
     when_symbol: str | None = None
     when_price: Amount | None = None
     exit: ExitLevels | None = None  # for what the order it sends opens
@@ -92,8 +95,10 @@ class AlgoRequest(BaseModel):
         elif self.strategy is Strategy.CLOSE:
             pass
         elif self.strategy is Strategy.WAIT:
-            if self.when_symbol is None or self.when_price is None:
-                raise ValueError("Give an instrument and the price to wait for")
+            has_price = self.when_symbol is not None and self.when_price is not None
+            has_part = self.when_symbol is not None or self.when_price is not None
+            if has_part != has_price or has_price == (self.when_time is not None):
+                raise ValueError("Give an instrument and a price to wait for, or a time")
         elif self.limit_price is None or self.display_quantity is None:
             raise ValueError("An iceberg needs a limit price and a quantity to show")
         elif self.display_quantity > self.quantity:
@@ -209,29 +214,35 @@ class AlgoManager:
             triggered=request.strategy is Strategy.CLOSE,
         )
         if request.strategy is Strategy.WAIT:
-            algo.rising = request.when_price > self._engine.quotes[request.when_symbol].mid
+            if request.when_symbol:
+                algo.rising = request.when_price > self._engine.quotes[request.when_symbol].mid
             # Either may be off the list by the next start, and still need prices.
             instruments = self._engine.instruments
-            self._engine.store.write(
-                instruments=[instruments[request.symbol], instruments[request.when_symbol]]
-            )
+            self._engine.store.write(instruments=[instruments[s] for s in self._watched(request)])
         self._algos[algo.id] = self._by_client_id[request.client_order_id] = algo
         self._save(algo)
         self._work(algo, algo.created_at)
         return algo
 
-    # --- Waiting for a price ---
+    # --- Waiting for a price or a time ---
+
+    @staticmethod
+    def _watched(r: AlgoRequest) -> set[str]:
+        """What it needs prices for."""
+        return {r.symbol, r.when_symbol} - {None}
 
     def waiting_for(self) -> set[str]:
         """What has to have a price, so that waits can end."""
         waits = [a.request for a in self._running() if a.request.strategy is Strategy.WAIT]
-        return {s for r in waits for s in (r.symbol, r.when_symbol)}
+        return {s for r in waits for s in self._watched(r)}
 
     def _why_not_wait(self, r: AlgoRequest) -> str | None:
-        quote = self._engine.quotes.get(r.when_symbol)
-        if quote is None:
+        if r.when_time:
+            if r.when_time <= now():
+                return "That time has already passed"
+        elif (quote := self._engine.quotes.get(r.when_symbol)) is None:
             return f"There is no price for {r.when_symbol}"
-        if quote.mid == r.when_price:
+        elif quote.mid == r.when_price:
             return "The price is already there"
         i = self._engine.instruments.get(r.symbol)
         if i and r.limit_price and r.limit_price % i.tick:
@@ -246,19 +257,26 @@ class AlgoManager:
         at_market = r.model_copy(update={"limit_price": None})
         return self._engine.why_not(self._child_request(at_market, r.quantity))
 
-    def _work_wait(self, algo: Algo) -> None:
+    def _work_wait(self, algo: Algo, at: datetime) -> None:
         r = algo.request
         if self._children[algo.id]:
             return
-        for symbol in (r.symbol, r.when_symbol):
+        for symbol in self._watched(r):
             if self._engine.is_closed(symbol):
                 self._finish(algo, AlgoStatus.EXPIRED, f"{symbol} can no longer trade")
                 return
         quotes = self._engine.quotes
-        if r.when_symbol not in quotes or r.symbol not in quotes:
+        if r.when_time and at > r.when_time + LATEST_SEND:
+            self._finish(algo, AlgoStatus.EXPIRED, "Not sent. Mango was not running at that time")
+            return
+        if not self._watched(r) <= quotes.keys():
             return  # as after a start, until a broker's prices arrive
-        mid = quotes[r.when_symbol].mid
-        if mid >= r.when_price if algo.rising else mid <= r.when_price:
+        if r.when_time:
+            due = at >= r.when_time
+        else:
+            mid = quotes[r.when_symbol].mid
+            due = mid >= r.when_price if algo.rising else mid <= r.when_price
+        if due:
             # What it costs to trade counts from here, not from when the wait began.
             algo.arrival_price = quotes[r.symbol].mid
             self._save(algo)
@@ -458,7 +476,7 @@ class AlgoManager:
             case Strategy.ICEBERG:
                 self._work_iceberg(algo)
             case Strategy.WAIT:
-                self._work_wait(algo)
+                self._work_wait(algo, at)
             case Strategy.EXIT | Strategy.CLOSE:
                 self._work_exit(algo, at)
         if algo.status is not AlgoStatus.RUNNING or self._stop_if_blocked(algo):

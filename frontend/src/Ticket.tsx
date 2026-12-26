@@ -32,11 +32,17 @@ const DEFAULT_QUANTITY: Record<AssetClass, string> = {
 };
 
 /** Exits are set up from a position instead. */
-type TicketStrategy = Exclude<Strategy, "EXIT" | "CLOSE"> | "RFQ" | "NONE";
+type TicketStrategy = Exclude<Strategy, "EXIT" | "CLOSE"> | "AT" | "RFQ" | "NONE";
 
 interface Result {
   ok: boolean;
   text: string;
+}
+
+/** As a date and time field wants it. */
+function localNow() {
+  const at = new Date();
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 /** What an earlier order asked for, to start from. */
@@ -78,6 +84,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
   const [slices, setSlices] = useState("10");
   const [shown, setShown] = useState("");
   const [when, setWhen] = useState({ symbol: i.symbol, price: "" });
+  const [time, setTime] = useState("");
   const [protect, setProtect] = useState(false);
   const [exit, setExit] = useExitDraft();
   const [worth, setWorth] = useState("");
@@ -110,7 +117,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
   const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
   // Only for orders that open or add to a position.
-  const canProtect = (strategy === "NONE" || strategy === "WAIT") && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
+  const canProtect = ["NONE", "WAIT", "AT"].includes(strategy) && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
   // What else is held can lower it for options, so the server works that out.
@@ -220,13 +227,14 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
       strategy === "NONE"
         ? undefined
         : {
-            strategy,
+            strategy: strategy === "AT" ? "WAIT" : strategy as Strategy,
             symbol: i.symbol,
             side,
             quantity,
             ...(type === "LIMIT" && { limit_price: level }),
             ...(strategy === "TWAP" && { minutes: Number(minutes), slices: Number(slices) }),
             ...(strategy === "ICEBERG" && { display_quantity: shown }),
+            ...(strategy === "AT" && { when_time: new Date(time).toISOString(), ...(levels && { exit: levels }) }),
             ...(strategy === "WAIT" && { when_symbol: when.symbol, when_price: when.price, ...(levels && { exit: levels }) }),
           };
     const order: OrderRequest = {
@@ -353,6 +361,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
         <select value={strategy} onChange={(e) => pickStrategy(e.target.value as TicketStrategy)}>
           <option value="NONE">Send now</option>
           <option value="WAIT">Wait for a price</option>
+          <option value="AT">Send at a set time</option>
           <option value="TWAP">Spread over time (TWAP)</option>
           <option value="ICEBERG">Hide the full size (iceberg)</option>
           {canAsk && <option value="RFQ">Ask dealers for quotes (RFQ)</option>}
@@ -380,6 +389,15 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, initi
               ? "There is no instrument with that symbol"
               : `Sends the order when ${when.symbol} ${Number(when.price) > 0 ? `${Number(when.price) > watched ? "rises" : "falls"} to ${when.price}` : "gets there"}. It is at ${number(watched, 5, 2)} now. Mango has to be running.`}
           </p>
+        </>
+      )}
+      {strategy === "AT" && (
+        <>
+          <label>
+            <span>Send at <em>your time</em></span>
+            <input type="datetime-local" required value={time} min={localNow()} onChange={(e) => setTime(e.target.value)} />
+          </label>
+          <p className="muted">Mango has to be running then. If it is not, the order is dropped rather than sent late.</p>
         </>
       )}
       {strategy === "TWAP" && (

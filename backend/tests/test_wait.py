@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from ems import dates
 from ems.algos import AlgoManager, AlgoRefused, AlgoRequest
+from ems.domain import now
 from ems.instruments import build_catalog
 from ems.risk import RiskLimits
 from ems.store import Store
@@ -181,3 +182,46 @@ def test_only_a_wait_can_have_an_exit():
     with pytest.raises(ValidationError):
         AlgoRequest(client_order_id="t", strategy="TWAP", symbol="AAPL", side="BUY", quantity=1,
                     minutes=1, slices=2, exit={"stop_loss": 9})  # fmt: skip
+
+
+def at(moment, **changes):
+    return wait(None, None, when_time=moment, **changes)
+
+
+def test_sends_at_a_set_time(desk, algos):
+    start = now()
+    algo = algos.start(at(start + timedelta(hours=1), exit={"stop_loss": 90}))
+    algos.tick(start + timedelta(minutes=59))
+    assert not desk.engine.orders
+    prices(desk, aapl=104)
+    algos.tick(start + timedelta(hours=1, seconds=1))
+    algos.tick(start + timedelta(hours=1, seconds=2))
+    [order] = desk.engine.orders.values()
+    assert (order.average_price, algo.status) == (104, "COMPLETED")
+    assert [v.stop_price for v in algos.views() if v.algo.request.strategy == "EXIT"] == [90]
+
+
+def test_is_not_sent_late(tmp_path):
+    store, start = Store(tmp_path / "x.db"), now()
+    desk = Desk(store)
+    prices(desk)
+    AlgoManager(desk.engine).start(at(start + timedelta(hours=1)))
+    for hours, status, orders in ((1, "COMPLETED", 1), (2, "EXPIRED", 0)):
+        copy = tmp_path / f"{hours}.db"
+        copy.write_bytes(b"")
+        store._db.execute("VACUUM INTO ?", (str(copy),))
+        again = Desk(Store(copy))
+        algos = AlgoManager(again.engine)
+        prices(again)
+        for _ in range(2):
+            algos.tick(start + timedelta(hours=hours, minutes=1))
+        assert (algos.views()[0].algo.status, len(again.engine.orders)) == (status, orders)
+
+
+def test_times_that_make_no_sense(algos):
+    with pytest.raises(AlgoRefused, match="passed"):
+        algos.start(at(now() - timedelta(seconds=1)))
+    for changes in ({"when_time": None}, {"when": "SPY", "price": 1}, {"when": "SPY", "when_time": None},
+                    {"when_time": "2030-01-01T10:00:00"}):  # fmt: skip
+        with pytest.raises(ValidationError):
+            wait(**{"when": None, "price": None, "when_time": now() + timedelta(hours=1), **changes})

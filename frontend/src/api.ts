@@ -138,6 +138,8 @@ export interface AlgoRequest {
   display_quantity?: string;
   when_symbol?: string;
   when_price?: string;
+  /** Instead of a price. */
+  when_time?: string | null;
   exit?: ExitLevels | null;
   take_profit?: string;
   stop_loss?: string;

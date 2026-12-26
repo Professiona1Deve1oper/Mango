@@ -519,7 +519,8 @@ function Algos({ rows, instruments, onCancel }: {
                 {r.strategy === "TWAP" && `TWAP, ${r.slices} slices until ${time(ends_at!)}`}
                 {r.strategy === "ICEBERG" && `Iceberg, ${quantity(r.display_quantity!)} at a time`}
                 {r.strategy === "CLOSE" && "Close now"}
-                {r.strategy === "WAIT" && `Once ${r.when_symbol} ${algo.rising ? "rises" : "falls"} to ${trim(r.when_price!)}`}
+                {r.strategy === "WAIT" && r.when_time && `At ${moment(r.when_time)}`}
+                {r.strategy === "WAIT" && r.when_symbol && `Once ${r.when_symbol} ${algo.rising ? "rises" : "falls"} to ${trim(r.when_price!)}`}
                 {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
                 {r.exit && `, with ${[
