@@ -1,6 +1,7 @@
 import { type PointerEvent, useState } from "react";
 import type { ClosedTrade, Day, Instrument, Snapshot } from "./api";
 import { day, money, number, pnl, quantity, time, tone } from "./format";
+import { Calendar } from "./Calendar";
 import { Products } from "./Products";
 import { useWidth } from "./useWidth";
 
@@ -28,6 +29,8 @@ export function Performance({ snapshot, instruments }: { snapshot: Snapshot; ins
       <div className="charts"><TotalChart days={days} /></div>
       <h3>By product</h3>
       <Products positions={positions} interest={Number(funds.interest)} instruments={instruments} />
+      <h3>By month</h3>
+      <Calendar days={days} />
       <h3>By day</h3>
       <Days rows={days} />
       <h3>Closed trades</h3>
