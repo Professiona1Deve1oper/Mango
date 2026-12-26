@@ -277,3 +277,4 @@ dialog dl { margin: 12px 0 16px; }
 dialog dl div { display: grid; grid-template-columns: 80px 1fr; gap: 12px; padding: 5px 0; }
 kbd { padding: 1px 6px; font: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; }
 .rungs ol { max-height: 110px; margin: 0 0 4px; padding: 0; overflow-y: auto; list-style: none; font-variant-numeric: tabular-nums; }
+.account-alert { padding: 6px 16px; }

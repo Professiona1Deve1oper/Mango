@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { MEASURES } from "./Alerts";
 import type { Instrument, Order, Snapshot } from "./api";
 import { showOnDesktop } from "./desktop";
-import { price, quantity, sideLabel } from "./format";
+import { money, price, quantity, sideLabel } from "./format";
 
 const SHOWN_FOR = 8000;
 const MOST = 4;
@@ -43,9 +44,10 @@ function news(before: Snapshot, after: Snapshot, instruments: Map<string, Instru
   const waiting = new Set(before.alerts.filter((a) => !a.reached_at).map((a) => a.id));
   for (const a of after.alerts) {
     const i = instruments.get(a.symbol);
-    if (i && a.reached_at && waiting.has(a.id)) {
-      found.push(`${a.symbol} ${a.rising ? "rose" : "fell"} to ${price(a.price, i)}`);
-    }
+    if (!a.reached_at || !waiting.has(a.id)) continue;
+    const verb = a.rising ? "rose" : "fell";
+    if (a.measure) found.push(`${MEASURES[a.measure]} ${verb} to ${money(a.price, 2)}`);
+    else if (i) found.push(`${a.symbol} ${verb} to ${price(a.price, i)}`);
   }
 
   const latest = before.settlements[0]?.ts ?? "";

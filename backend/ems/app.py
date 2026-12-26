@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from . import dates, statement
-from .alerts import Alert, AlertBook, AlertRefused, AlertRequest
+from .alerts import Alert, AlertBook, AlertRefused, AlertRequest, Measure
 from .algos import (
     Algo,
     AlgoManager,
@@ -378,7 +378,9 @@ class Simulation:
         self._update_quotes()
         self.check_loss()
         self.algos.tick()
-        self.alerts.tick(self.engine.quotes)
+        self.alerts.tick(
+            self.engine.quotes, self.account_figures() if self.alerts.watches_account else {}
+        )
         self.rfqs.tick()
 
     def _update_quotes(self) -> None:
@@ -473,14 +475,25 @@ class Simulation:
         # The oldest was only loaded to measure the next one against.
         return days[::-1][:DAYS_SHOWN]
 
+    def _result_today(self) -> Decimal:
+        so_far = self.engine.account(self.engine.position_views()).net_pnl
+        return so_far - (self._closed_days[-1][1].net_pnl if self._closed_days else 0)
+
+    def account_figures(self) -> dict[Measure, Decimal]:
+        """What alerts on the account watch."""
+        funds = self.engine.funds()
+        return {
+            Measure.TODAY: self._result_today(),
+            Measure.EQUITY: funds.equity,
+            Measure.AVAILABLE: funds.available,
+        }
+
     def check_loss(self) -> None:
         """Stop opening positions once the day's loss reaches its limit."""
         e = self.engine
         if e.loss_stopped:
             return
-        so_far = e.account(e.position_views()).net_pnl
-        before = self._closed_days[-1][1].net_pnl if self._closed_days else 0
-        if before - so_far >= e.limits.max_daily_loss_usd:
+        if -self._result_today() >= e.limits.max_daily_loss_usd:
             log.warning("Today's loss reached the limit")
             e.stop_for_loss()
             self.algos.stop_for_loss()
@@ -820,7 +833,8 @@ def create_app(
     async def add_alert(request: AlertRequest) -> Alert:
         try:
             alert = simulation.alerts.add(
-                request, engine.quotes, engine.instruments.get(request.symbol)
+                request, engine.quotes, engine.instruments.get(request.symbol),
+                simulation.account_figures() if request.measure else {},
             )
         except AlertRefused as refused:
             raise HTTPException(409, str(refused)) from None

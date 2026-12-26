@@ -276,7 +276,11 @@ export interface TradeGroup {
   stats: TradeStats;
 }
 
+export type Measure = "TODAY" | "EQUITY" | "AVAILABLE";
+
 export interface Alert {
+  /** Set if it is about the account. `price` is then an amount in USD. */
+  measure: Measure | null;
   id: number;
   symbol: string;
   price: Decimal;
