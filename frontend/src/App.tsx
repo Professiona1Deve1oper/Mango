@@ -42,6 +42,9 @@ export function App() {
     snapshot.market[0]!;
   const instrument = instruments.get(row.quote.symbol)!;
   const listed = new Set(snapshot.market.filter((r) => r.listed).map((r) => r.quote.symbol));
+  const mids = new Map(
+    snapshot.market.flatMap(({ quote: q, listed: on }) => (on ? [[q.symbol, (Number(q.bid) + Number(q.ask)) / 2]] : [])),
+  );
   const { account, broker, funds, kill_switch: stopped } = snapshot;
   const position = snapshot.positions.find((p) => p.symbol === instrument.symbol);
   const stats: [string, string, string?][] = [
@@ -122,7 +125,7 @@ export function App() {
           watchlist={snapshot.watchlist} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}
-          held={Number(position?.quantity ?? 0)} available={Number(funds.available)}
+          mids={mids} held={Number(position?.quantity ?? 0)} available={Number(funds.available)}
           disabled={!connected ? "Not connected" : stopped ? "Trading is stopped" : undefined} />
         <Blotter instruments={instruments} snapshot={snapshot} onError={setError}
           onTicket={(symbol, side, size) => {

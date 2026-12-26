@@ -125,7 +125,7 @@ export interface Settlement {
   ts: string;
 }
 
-export type Strategy = "TWAP" | "ICEBERG" | "EXIT" | "CLOSE";
+export type Strategy = "TWAP" | "ICEBERG" | "EXIT" | "CLOSE" | "WAIT";
 
 export interface AlgoRequest {
   strategy: Strategy;
@@ -136,6 +136,8 @@ export interface AlgoRequest {
   minutes?: number;
   slices?: number;
   display_quantity?: string;
+  when_symbol?: string;
+  when_price?: string;
   take_profit?: string;
   stop_loss?: string;
   trail_by?: string;
@@ -148,6 +150,8 @@ export interface Algo {
   reason: string | null;
   created_at: string;
   triggered: boolean;
+  /** Waits only: whether for a rise to the price, or a fall. */
+  rising: boolean | null;
 }
 
 export interface AlgoView {

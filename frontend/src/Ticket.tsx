@@ -15,7 +15,7 @@ import {
   type TimeInForce,
 } from "./api";
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
-import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
+import { day, money, number, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { isTyping } from "./Search";
 import { NoteForm } from "./NoteForm";
 import { lossPerUnit, sizeFor } from "./sizing";
@@ -49,13 +49,15 @@ interface Props {
   orders: Order[];
   /** The position now, negative when short. */
   held: number;
+  /** The mid price of everything listed. */
+  mids: Map<string, number>;
   /** Equity free for new positions, in USD. */
   available: number;
   disabled: string | undefined;
 }
 
 /** Remounted (by key) whenever a different instrument or side is picked. */
-export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, orders, held, available, disabled }: Props) {
+export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus, rfqs, orders, held, mids, available, disabled }: Props) {
   const [side, setSide] = useState(initialSide);
   const [type, setType] = useState<OrderType>("MARKET");
   const [quantity, setQuantity] = useState(initialQuantity ?? DEFAULT_QUANTITY[i.asset_class]);
@@ -65,6 +67,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [minutes, setMinutes] = useState("10");
   const [slices, setSlices] = useState("10");
   const [shown, setShown] = useState("");
+  const [when, setWhen] = useState({ symbol: i.symbol, price: "" });
   const [protect, setProtect] = useState(false);
   const [exit, setExit] = useExitDraft();
   const [worth, setWorth] = useState("");
@@ -93,6 +96,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   // A broker answers after the click, so follow the order rather than its first state.
   const placed = result && "id" in result ? (orders.find((o) => o.id === result.id) ?? result) : undefined;
   const outcome = placed ? describe(placed, i) : (result as Result | undefined);
+  const watched = mids.get(when.symbol);
   const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
   // Only for orders that open or add to a position.
@@ -210,9 +214,9 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             side,
             quantity,
             ...(type === "LIMIT" && { limit_price: level }),
-            ...(strategy === "TWAP"
-              ? { minutes: Number(minutes), slices: Number(slices) }
-              : { display_quantity: shown }),
+            ...(strategy === "TWAP" && { minutes: Number(minutes), slices: Number(slices) }),
+            ...(strategy === "ICEBERG" && { display_quantity: shown }),
+            ...(strategy === "WAIT" && { when_symbol: when.symbol, when_price: when.price }),
           };
     const order: OrderRequest = {
       symbol: i.symbol,
@@ -337,12 +341,36 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         <span>Execution</span>
         <select value={strategy} onChange={(e) => pickStrategy(e.target.value as TicketStrategy)}>
           <option value="NONE">Send now</option>
+          <option value="WAIT">Wait for a price</option>
           <option value="TWAP">Spread over time (TWAP)</option>
           <option value="ICEBERG">Hide the full size (iceberg)</option>
           {canAsk && <option value="RFQ">Ask dealers for quotes (RFQ)</option>}
         </select>
       </label>
 
+      {strategy === "WAIT" && (
+        <>
+          <div className="pair">
+            <label>
+              <span>When</span>
+              <input required list="listed" value={when.symbol} onFocus={(e) => e.target.select()}
+                onChange={(e) => setWhen({ ...when, symbol: e.target.value })} />
+              <datalist id="listed">{[...mids.keys()].map((s) => <option key={s} value={s} />)}</datalist>
+            </label>
+            <label>
+              <span>Reaches</span>
+              <input type="number" required min="0" step="any" value={when.price}
+                placeholder={watched === undefined ? "" : number(watched, 5, 2)}
+                onChange={(e) => setWhen({ ...when, price: e.target.value })} />
+            </label>
+          </div>
+          <p className={watched === undefined ? "loss" : "muted"}>
+            {watched === undefined
+              ? "There is no instrument with that symbol"
+              : `Sends the order when ${when.symbol} ${Number(when.price) > 0 ? `${Number(when.price) > watched ? "rises" : "falls"} to ${when.price}` : "gets there"}. It is at ${number(watched, 5, 2)} now. Mango has to be running.`}
+          </p>
+        </>
+      )}
       {strategy === "TWAP" && (
         <div className="pair">
           <label>

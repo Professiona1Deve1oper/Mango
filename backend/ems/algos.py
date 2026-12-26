@@ -39,9 +39,11 @@ class Strategy(StrEnum):
     ICEBERG = "ICEBERG"  # rests at a limit, showing only part of its size
     EXIT = "EXIT"  # closes a position at a profit target or a stop
     CLOSE = "CLOSE"  # closes a position now, in pieces if it is large
+    WAIT = "WAIT"  # sends one order once a price is reached
 
 
 CLOSING = (Strategy.EXIT, Strategy.CLOSE)
+LASTING = (*CLOSING, Strategy.WAIT)  # those that carry on after a restart
 SLOWEST_RETRY = 60  # seconds, when nothing is filling
 
 
@@ -65,6 +67,9 @@ class AlgoRequest(BaseModel):
     slices: Annotated[int, Field(ge=2, le=500)] | None = None
     # Iceberg
     display_quantity: Amount | None = None
+    # Wait: for the mid price of this instrument, often a different one
+    when_symbol: str | None = None
+    when_price: Amount | None = None
     # Exit, as in ExitLevels
     take_profit: Amount | None = None
     stop_loss: Amount | None = None
@@ -83,6 +88,9 @@ class AlgoRequest(BaseModel):
                 raise ValueError("An exit takes a profit target, not a limit price")
         elif self.strategy is Strategy.CLOSE:
             pass
+        elif self.strategy is Strategy.WAIT:
+            if self.when_symbol is None or self.when_price is None:
+                raise ValueError("Give an instrument and the price to wait for")
         elif self.limit_price is None or self.display_quantity is None:
             raise ValueError("An iceberg needs a limit price and a quantity to show")
         elif self.display_quantity > self.quantity:
@@ -101,6 +109,8 @@ class Algo:
     # Exits only
     best_price: Decimal | None = None  # most favourable price since the start
     triggered: bool = False  # the stop was reached
+    # Waits only: until the price rises to the level, or falls to it
+    rising: bool | None = None
     entry_id: str | None = None  # the order whose fills it protects, if it came with one
 
     @property
@@ -166,7 +176,7 @@ class AlgoManager:
         Exits carry on: dropping someone's stop would be the greater surprise.
         """
         for algo in self._running():
-            if algo.request.strategy not in CLOSING:
+            if algo.request.strategy not in LASTING:
                 self._finish(algo, AlgoStatus.STOPPED, "The server restarted")
 
     def start(self, request: AlgoRequest) -> Algo:
@@ -179,6 +189,8 @@ class AlgoManager:
             raise AlgoRefused(f"Shown quantity must be a multiple of {instrument.lot:f}")
         if request.strategy in CLOSING:
             reason = self._why_not_exit(request)
+        elif request.strategy is Strategy.WAIT:
+            reason = self._why_not_wait(request)
         else:
             reason = self._engine.why_not(self._child_request(request, request.quantity))
         if reason:
@@ -193,10 +205,56 @@ class AlgoManager:
             entry_id=entry_id,
             triggered=request.strategy is Strategy.CLOSE,
         )
+        if request.strategy is Strategy.WAIT:
+            algo.rising = request.when_price > self._engine.quotes[request.when_symbol].mid
+            # Either may be off the list by the next start, and still need prices.
+            instruments = self._engine.instruments
+            self._engine.store.write(
+                instruments=[instruments[request.symbol], instruments[request.when_symbol]]
+            )
         self._algos[algo.id] = self._by_client_id[request.client_order_id] = algo
         self._save(algo)
         self._work(algo, algo.created_at)
         return algo
+
+    # --- Waiting for a price ---
+
+    def waiting_for(self) -> set[str]:
+        """What has to have a price, so that waits can end."""
+        waits = [a.request for a in self._running() if a.request.strategy is Strategy.WAIT]
+        return {s for r in waits for s in (r.symbol, r.when_symbol)}
+
+    def _why_not_wait(self, r: AlgoRequest) -> str | None:
+        quote = self._engine.quotes.get(r.when_symbol)
+        if quote is None:
+            return f"There is no price for {r.when_symbol}"
+        if quote.mid == r.when_price:
+            return "The price is already there"
+        i = self._engine.instruments.get(r.symbol)
+        if i and r.limit_price and r.limit_price % i.tick:
+            return f"The limit must be a multiple of {i.tick:f}"
+        # Leaving out the limit, as it is meant for a different market than today's.
+        # Everything is checked again when the order goes.
+        at_market = r.model_copy(update={"limit_price": None})
+        return self._engine.why_not(self._child_request(at_market, r.quantity))
+
+    def _work_wait(self, algo: Algo) -> None:
+        r = algo.request
+        if self._children[algo.id]:
+            return
+        for symbol in (r.symbol, r.when_symbol):
+            if self._engine.is_closed(symbol):
+                self._finish(algo, AlgoStatus.EXPIRED, f"{symbol} can no longer trade")
+                return
+        quotes = self._engine.quotes
+        if r.when_symbol not in quotes or r.symbol not in quotes:
+            return  # as after a start, until a broker's prices arrive
+        mid = quotes[r.when_symbol].mid
+        if mid >= r.when_price if algo.rising else mid <= r.when_price:
+            # What it costs to trade counts from here, not from when the wait began.
+            algo.arrival_price = quotes[r.symbol].mid
+            self._save(algo)
+            self._send(algo, r.quantity, TimeInForce.GTC)
 
     # --- Exits attached to an order ---
 
@@ -367,6 +425,8 @@ class AlgoManager:
                 self._work_twap(algo, at)
             case Strategy.ICEBERG:
                 self._work_iceberg(algo)
+            case Strategy.WAIT:
+                self._work_wait(algo)
             case Strategy.EXIT | Strategy.CLOSE:
                 self._work_exit(algo, at)
         if algo.status is not AlgoStatus.RUNNING or self._stop_if_blocked(algo):

@@ -138,7 +138,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .ticket .held { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ticket .exit { display: grid; gap: 12px; padding-left: 12px; border-left: 2px solid var(--line); }
 .action.danger { border-color: var(--loss); color: var(--loss); }
-.find { width: 150px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+.find { width: 126px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
 .performance h3 { font-size: 14px; margin: 0; padding: 16px 16px 2px; }
 .performance .charts { margin-top: 12px; border-bottom: 1px solid var(--line); }
 .spread { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; }

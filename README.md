@@ -29,7 +29,8 @@ simulated money.
 - **Charts:** prices over the last hour, day or week, with your own trades marked. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
   before you send.
-- **Execution:** spread an order over time (TWAP), hide its full size (iceberg), or ask
+- **Execution:** have an order wait until this or another instrument reaches a price, spread it
+  over time (TWAP), hide its full size (iceberg), or ask
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
   price when it was entered.
 - **Protection:** profit targets, stops and trailing stops, on a position or attached to a new
@@ -133,7 +134,7 @@ screen ── HTTP / WebSocket ── app.py ── engine.py ─┬─ venues/ 
   and an iceberg shows only part of its size at a time. A restart stops them, rather
   than have them rush to catch up. An exit closes a position at a target, a stop or a
   trailing stop, and carries on after a restart. Stops are watched by Mango, not by the
-  venue, so they only work while the server is running.
+  venue, so they only work while the server is running. So does an order that waits for a price.
 - `rfq.py` asks simulated dealers for quotes in bonds and repo. Quotes are firm for a few
   seconds, and the trade still goes through the risk checks.
 - `risk.py` runs before every order: order value, position, gross exposure, DV01,

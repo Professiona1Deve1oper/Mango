@@ -370,7 +370,9 @@ class Simulation:
 
     def _update_quotes(self) -> None:
         instruments = self.engine.instruments
-        quoted = self.engine.needs_quotes(self.listed.keys() | self.alerts.waiting_for())
+        quoted = self.engine.needs_quotes(
+            self.listed.keys() | self.alerts.waiting_for() | self.algos.waiting_for()
+        )
         real: list[Quote] = []
         if self.broker:
             at_broker = {s for s in quoted if instruments[s].asset_class in self.broker.products}

@@ -438,7 +438,7 @@ function Algos({ rows, instruments, onCancel }: {
   onCancel: (id: string) => void;
 }) {
   if (!rows.length) {
-    return <p className="empty">Nothing here yet. Choose TWAP or iceberg under Execution in the ticket, or Protect on a position.</p>;
+    return <p className="empty">Nothing here yet. Choose how to trade under Execution in the ticket, or Protect on a position.</p>;
   }
   return (
     <table>
@@ -466,6 +466,7 @@ function Algos({ rows, instruments, onCancel }: {
                 {r.strategy === "TWAP" && `TWAP, ${r.slices} slices until ${time(ends_at!)}`}
                 {r.strategy === "ICEBERG" && `Iceberg, ${quantity(r.display_quantity!)} at a time`}
                 {r.strategy === "CLOSE" && "Close now"}
+                {r.strategy === "WAIT" && `Once ${r.when_symbol} ${algo.rising ? "rises" : "falls"} to ${trim(r.when_price!)}`}
                 {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
               </td>
