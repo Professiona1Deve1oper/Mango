@@ -30,7 +30,8 @@ simulated money.
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
   price when it was entered.
 - **Protection:** profit targets, stops and trailing stops, on a position or attached to a new
-  order so that they start with its first fill, and price alerts. "Close all" closes every
+  order so that they start with its first fill, and price alerts. Say how much you are willing
+  to lose at the stop, and the ticket works out the size. "Close all" closes every
   position at once.
 - **Cash and margin:** a cash balance with deposits and withdrawals, starting at $10 million.
   Orders need enough margin, and a margin call is shown when equity runs too low. Cash earns

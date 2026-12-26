@@ -17,6 +17,7 @@ import {
 import { ExitFields, exitLevels, useExitDraft } from "./ExitFields";
 import { day, money, price, quantity as formatQuantity, sideLabel, snapToTick, trim } from "./format";
 import { isTyping } from "./Search";
+import { lossPerUnit, sizeFor } from "./sizing";
 import { useMargin } from "./useMargin";
 
 const DEFAULT_QUANTITY: Record<AssetClass, string> = {
@@ -65,6 +66,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const [shown, setShown] = useState("");
   const [protect, setProtect] = useState(false);
   const [exit, setExit] = useExitDraft();
+  const [mostToLose, setMostToLose] = useState("");
   const [tif, setTif] = useState<TimeInForce>("GTC");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | Order>();
@@ -103,6 +105,26 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const marginFor = (n: number) => Math.abs(n) * Number((n > 0 ? row.margin_long : row.margin_short) ?? 0);
   const margin = optionMargin ?? marginFor(held + Number(quantity) * (side === "BUY" ? 1 : -1)) - marginFor(held);
   const value = Number(quantity) * Number(row.analytics?.exposure ?? 0);
+
+  // What the stop would cost, and the size that keeps it within what was asked.
+  const perPoint = i.currency === "USD"
+    ? Number(i.multiplier)
+    : Number(row.analytics?.exposure ?? 0) / Number(row.quote.bid);
+  const perUnit = canProtect && protect
+    ? lossPerUnit({
+        side, perPoint, trailing: exit.trailing, stop: Number(exit.stop),
+        entry: type === "MARKET" || useYield ? Number(touch) : Number(level),
+      })
+    : undefined;
+  const lot = Number(i.lot);
+  const tooLittle = perUnit !== undefined && Number(mostToLose) > 0 && sizeFor(Number(mostToLose), perUnit, lot) === 0;
+
+  // Worked out when something is typed, not as prices move, so it holds still to be sent.
+  useEffect(() => {
+    if (perUnit === undefined || !(Number(mostToLose) > 0)) return;
+    const size = sizeFor(Number(mostToLose), perUnit, lot);
+    if (size) setQuantity(String(size));
+  }, [mostToLose, exit.stop, exit.trailing, level, type, side, protect]);
 
   function prefill(nextType: OrderType, nextByYield: boolean) {
     if (nextType === "MARKET") setLevel("");
@@ -233,7 +255,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         <span>Quantity <em>{i.quantity_unit}</em></span>
         <input inputMode="decimal" type="number" required min={i.lot} step={i.lot} value={quantity}
           autoFocus={focus} onFocus={(e) => e.target.select()}
-          onChange={(e) => setQuantity(e.target.value)} />
+          onChange={(e) => { setQuantity(e.target.value); setMostToLose(""); }} />
       </label>
 
       {type === "LIMIT" && i.asset_class === "BOND" && strategy === "NONE" && (
@@ -313,7 +335,16 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
         </label>
       )}
       {canProtect && protect && (
-        <div className="exit"><ExitFields draft={exit} onChange={setExit} instrument={i} autoFocus /></div>
+        <div className="exit">
+          <ExitFields draft={exit} onChange={setExit} instrument={i} autoFocus />
+          <label>
+            <span>Most to lose <em>USD</em></span>
+            <input type="number" min="0" step="any" value={mostToLose} disabled={!exit.stop}
+              placeholder={exit.stop ? "Sets the quantity" : "Needs a stop"}
+              onChange={(e) => setMostToLose(e.target.value)} />
+          </label>
+          {tooLittle && <p className="loss">The smallest order would lose {money(perUnit! * lot, 2)}</p>}
+        </div>
       )}
 
       <dl>
@@ -342,6 +373,12 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
                 <dd>{money(Number(quantity) * Number(row.analytics?.dv01) * (side === "BUY" ? 1 : -1), 2)}</dd>
               </>
             )}
+          </>
+        )}
+        {perUnit !== undefined && (
+          <>
+            <dt title="Prices can jump past a stop, so it may be more">Loss at the stop, about</dt>
+            <dd>{money(perUnit * Number(quantity))}</dd>
           </>
         )}
         <dt>{margin < 0 ? "Margin released" : "Margin needed"}</dt>
