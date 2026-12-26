@@ -11,7 +11,7 @@ simulated money.
 | Product | What is specific to it |
 |---|---|
 | Stocks | Twelve large US stocks and ETFs, per-share fees |
-| Options | Chains by strike and expiry, spreads, straddles, strangles, butterflies and iron condors with their break-evens, priced from the underlying stock, with implied volatility and Greeks |
+| Options | Chains by strike and expiry, spreads, straddles, strangles, butterflies and iron condors with their break-evens and a chart of what they make at each price, priced from the underlying stock, with implied volatility and Greeks |
 | Futures | Contract multipliers and expiries (S&P 500, crude oil, 10-year note) |
 | Bonds | US Treasuries, ordered by price or by yield, or by asking dealers for quotes, with accrued interest and DV01 |
 | Repo | Borrow or lend cash by rate and term, with interest, collateral and haircut |

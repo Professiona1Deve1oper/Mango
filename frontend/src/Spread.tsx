@@ -1,6 +1,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { type Instrument, type MarketRow, type Order, post } from "./api";
 import { money, number } from "./format";
+import { PayoffChart } from "./PayoffChart";
 import { useMargin } from "./useMargin";
 import { chooseStrikes, type Kind, KINDS, legsOf, nameOf, payoff, strikesNeeded } from "./payoff";
 
@@ -86,6 +87,7 @@ export function Spread({ options, strikes, spot }: Props) {
 
   return (
     <form className="spread" onSubmit={send}>
+      <div className="terms">
       <select aria-label="Direction" value={side} onChange={(e) => change(() => setSide(Number(e.target.value) as 1 | -1))}>
         <option value={1}>Buy</option>
         <option value={-1}>Sell</option>
@@ -121,6 +123,8 @@ export function Spread({ options, strikes, spot }: Props) {
       <p className={result && !result.ok ? "loss" : "muted"} role="status">
         {result?.text ?? legs.map((l) => `${l.side > 0 ? "Buy" : "Sell"} ${l.count > 1 ? `${l.count} of the ` : ""}${strikeText(l.strike)} ${l.right === "C" ? "call" : "put"}`).join(", ")}
       </p>
+      </div>
+      {priced && <PayoffChart legs={legs} cost={cost} scale={scale} spot={spot} stock={options[0]!.i.underlying!} />}
     </form>
   );
 }
