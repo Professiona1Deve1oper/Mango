@@ -30,7 +30,8 @@ simulated money.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
   before you send. Or give the share of your money each stock should have, and Mango works
   out the orders.
-- **Execution:** have an order wait until this or another instrument reaches a price, spread it
+- **Execution:** have an order wait until this or another instrument reaches a price, with a
+  target and stop ready for when it fills, spread it
   over time (TWAP), hide its full size (iceberg), or ask
   dealers for quotes (RFQ, for bonds and repo). Each order shows what it cost against the
   price when it was entered.

@@ -471,6 +471,11 @@ function Algos({ rows, instruments, onCancel }: {
                 {r.strategy === "WAIT" && `Once ${r.when_symbol} ${algo.rising ? "rises" : "falls"} to ${trim(r.when_price!)}`}
                 {r.strategy === "EXIT" && `Exit, ${exitPlan(view, i)}`}
                 {r.limit_price && `, limit ${price(r.limit_price, i)}`}
+                {r.exit && `, with ${[
+                  r.exit.take_profit && `target ${price(r.exit.take_profit, i)}`,
+                  r.exit.stop_loss && `stop ${price(r.exit.stop_loss, i)}`,
+                  r.exit.trail_by && `stop trailing by ${price(r.exit.trail_by, i)}`,
+                ].filter(Boolean).join(" and ")}`}
               </td>
               <td>{quantity(total)}</td>
               <td className="text">

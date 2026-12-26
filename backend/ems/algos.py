@@ -70,6 +70,7 @@ class AlgoRequest(BaseModel):
     # Wait: for the mid price of this instrument, often a different one
     when_symbol: str | None = None
     when_price: Amount | None = None
+    exit: ExitLevels | None = None  # for what the order it sends opens
     # Exit, as in ExitLevels
     take_profit: Amount | None = None
     stop_loss: Amount | None = None
@@ -77,6 +78,8 @@ class AlgoRequest(BaseModel):
 
     @model_validator(mode="after")
     def _parameters_match_strategy(self) -> Self:
+        if self.exit and self.strategy is not Strategy.WAIT:
+            raise ValueError("Only an order that waits can have an exit attached")
         if self.strategy is Strategy.TWAP:
             if self.minutes is None or self.slices is None:
                 raise ValueError("TWAP needs a duration and a number of slices")
@@ -233,6 +236,11 @@ class AlgoManager:
         i = self._engine.instruments.get(r.symbol)
         if i and r.limit_price and r.limit_price % i.tick:
             return f"The limit must be a multiple of {i.tick:f}"
+        if r.exit:
+            # Without a limit, what it will trade at is only known if it waits for its own price.
+            entry = r.limit_price or (r.when_price if r.when_symbol == r.symbol else None)
+            if reason := self._why_not_attach(r.symbol, r.side, r.exit, entry):
+                return reason
         # Leaving out the limit, as it is meant for a different market than today's.
         # Everything is checked again when the order goes.
         at_market = r.model_copy(update={"limit_price": None})
@@ -254,7 +262,12 @@ class AlgoManager:
             # What it costs to trade counts from here, not from when the wait began.
             algo.arrival_price = quotes[r.symbol].mid
             self._save(algo)
-            self._send(algo, r.quantity, TimeInForce.GTC)
+            if r.exit:
+                entry = r.limit_price or self._touch(r.symbol, r.side)
+                if reason := self._why_not_attach(r.symbol, r.side, r.exit, entry):
+                    self._finish(algo, AlgoStatus.STOPPED, f"Not sent. {reason}")
+                    return
+            self._send(algo, r.quantity, TimeInForce.GTC, exit=r.exit)
 
     # --- Exits attached to an order ---
 
@@ -265,28 +278,47 @@ class AlgoManager:
     def enter(self, request: OrderRequest) -> Order:
         """Send an order, along with the exit attached to it, if any."""
         is_new = not self._engine.is_known(request.client_order_id)
-        if request.exit and is_new and (reason := self._why_not_attach(request)):
-            raise AlgoRefused(reason)
+        # An unknown instrument has no price, and the order itself will be rejected.
+        if request.exit and is_new and request.symbol in self._engine.quotes:
+            r = request
+            entry = r.limit_price or r.stop_price or self._touch(r.symbol, r.side)
+            if reason := self._why_not_attach(r.symbol, r.side, r.exit, entry):
+                raise AlgoRefused(reason)
         order = self._engine.submit(request)
         if request.exit and is_new:
-            self._entries[order.id] = order
-            self._start_exits()
+            self._protect(order)
         return order
 
-    def _why_not_attach(self, r: OrderRequest) -> str | None:
-        i, quote = self._engine.instruments.get(r.symbol), self._engine.quotes.get(r.symbol)
-        if i is None or quote is None:
-            return None  # the order itself will be rejected
+    def _protect(self, order: Order) -> None:
+        self._entries[order.id] = order
+        self._start_exits()
+
+    def _touch(self, symbol: str, side: Side) -> Decimal:
+        """What it could trade at now."""
+        quote = self._engine.quotes[symbol]
+        return quote.ask if side is Side.BUY else quote.bid
+
+    def _why_not_attach(
+        self, symbol: str, side: Side, levels: ExitLevels, entry: Decimal | None
+    ) -> str | None:
+        """`entry` is the price the order may fill at, or None if nobody can say yet."""
+        i = self._engine.instruments.get(symbol)
+        if i is None:
+            return None  # the order itself will be refused
         if i.asset_class is AssetClass.REPO:
             return "A repo cannot have a target or stop"
-        if self._has_exit(r.symbol):
-            return f"{r.symbol} already has an exit; cancel that one first"
-        levels = r.exit
+        if self._has_exit(symbol):
+            return f"{symbol} already has an exit; cancel that one first"
         for level in (levels.take_profit, levels.stop_loss, levels.trail_by):
             if level is not None and level % i.tick:
                 return f"Target and stop must be multiples of {i.tick:f}"
-        sign = r.side.sign
-        entry = r.limit_price or r.stop_price or (quote.ask if sign > 0 else quote.bid)
+        sign = side.sign
+        if entry is None:
+            if levels.take_profit and levels.stop_loss and (
+                (levels.take_profit - levels.stop_loss) * sign <= 0
+            ):
+                return f"The target must be {'above' if sign > 0 else 'below'} the stop"
+            return None
         if levels.take_profit and (levels.take_profit - entry) * sign <= 0:
             return f"The target must be {'above' if sign > 0 else 'below'} {entry:f}"
         if levels.stop_loss and (entry - levels.stop_loss) * sign <= 0:
@@ -465,8 +497,7 @@ class AlgoManager:
         if behind <= 0 or self._should_wait(algo, at):
             return
         if r.limit_price is not None:
-            quote = self._engine.quotes[r.symbol]
-            touch = quote.ask if r.side is Side.BUY else quote.bid
+            touch = self._touch(r.symbol, r.side)
             if (touch - r.limit_price) * r.side.sign > 0:
                 return  # through our limit; try again on the next price
         self._send(algo, behind, TimeInForce.IOC)
@@ -495,11 +526,6 @@ class AlgoManager:
         position = self._engine.positions.get(r.symbol)
         return max(-position.quantity * r.side.sign, ZERO) if position else ZERO
 
-    def _exit_touch(self, r: AlgoRequest) -> Decimal:
-        """The price the position could be closed at now."""
-        quote = self._engine.quotes[r.symbol]
-        return quote.ask if r.side is Side.BUY else quote.bid
-
     def _why_not_exit(self, r: AlgoRequest) -> str | None:
         if r.quantity > self._closable(r):
             return "That is more than the position"
@@ -508,7 +534,7 @@ class AlgoManager:
         first = min(r.quantity, self._engine.max_order_quantity(r.symbol))
         if reason := self._engine.why_not(self._child_request(r, first, limit=r.take_profit)):
             return reason
-        touch = self._exit_touch(r)
+        touch = self._touch(r.symbol, r.side)
         if r.stop_loss and (touch - r.stop_loss) * r.side.sign >= 0:
             return f"The stop would trigger at once; the price is {touch:f}"
         if r.take_profit and (r.take_profit - touch) * r.side.sign >= 0:
@@ -537,7 +563,7 @@ class AlgoManager:
             )
             return
 
-        touch = self._exit_touch(r)
+        touch = self._touch(r.symbol, r.side)
         if r.trail_by and (
             algo.best_price is None or (algo.best_price - touch) * r.side.sign > 0
         ):
@@ -574,10 +600,19 @@ class AlgoManager:
             self._engine.cancel(entry.id, f"{algo.id} is closing the position")
 
     def _send(
-        self, algo: Algo, quantity: Decimal, tif: TimeInForce, limit: Decimal | None = None
+        self,
+        algo: Algo,
+        quantity: Decimal,
+        tif: TimeInForce,
+        limit: Decimal | None = None,
+        exit: ExitLevels | None = None,
     ) -> None:
         request = self._child_request(algo.request, quantity, tif, limit)
-        self._children[algo.id].append(self._engine.submit(request, algo_id=algo.id))
+        request.exit = exit
+        order = self._engine.submit(request, algo_id=algo.id)
+        self._children[algo.id].append(order)
+        if exit:
+            self._protect(order)
 
     @staticmethod
     def _child_request(

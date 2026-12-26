@@ -100,7 +100,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const rests = type === "STOP"; // it has to wait, so it cannot be fill-now-or-cancel
   const canStop = i.asset_class !== "BOND" && !isRepo;
   // Only for orders that open or add to a position.
-  const canProtect = strategy === "NONE" && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
+  const canProtect = (strategy === "NONE" || strategy === "WAIT") && !isRepo && held * (side === "BUY" ? 1 : -1) >= 0;
   const useYield = type === "LIMIT" && byYield && strategy === "NONE";
   const touch = side === "BUY" ? row.quote.ask : row.quote.bid;
   // What else is held can lower it for options, so the server works that out.
@@ -119,7 +119,8 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
   const perUnit = canProtect && protect
     ? lossPerUnit({
         side, perPoint, trailing: exit.trailing, stop: Number(exit.stop),
-        entry: type === "MARKET" || useYield ? Number(touch) : Number(level),
+        entry: type !== "MARKET" && !useYield ? Number(level)
+          : strategy === "WAIT" && when.symbol === i.symbol ? Number(when.price) : Number(touch),
       })
     : undefined;
   const lot = Number(i.lot);
@@ -133,7 +134,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
       setQuantity(String(size));
       setWorth("");
     }
-  }, [mostToLose, exit.stop, exit.trailing, level, type, side, protect]);
+  }, [mostToLose, exit.stop, exit.trailing, level, type, side, protect, strategy, when.symbol, when.price]);
 
   // What one unit costs, or for products that are not paid for up front, what it is worth.
   const unitValue = i.asset_class === "OPTION"
@@ -216,7 +217,7 @@ export function Ticket({ instrument: i, row, initialSide, initialQuantity, focus
             ...(type === "LIMIT" && { limit_price: level }),
             ...(strategy === "TWAP" && { minutes: Number(minutes), slices: Number(slices) }),
             ...(strategy === "ICEBERG" && { display_quantity: shown }),
-            ...(strategy === "WAIT" && { when_symbol: when.symbol, when_price: when.price }),
+            ...(strategy === "WAIT" && { when_symbol: when.symbol, when_price: when.price, ...(levels && { exit: levels }) }),
           };
     const order: OrderRequest = {
       symbol: i.symbol,

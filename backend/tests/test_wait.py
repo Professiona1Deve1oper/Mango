@@ -124,3 +124,60 @@ def test_ends_when_what_it_waits_for_has_expired(monkeypatch):
     desk.engine.roll(build_catalog(dates.trade_date()))
     algos.tick()
     assert (algo.status, algo.reason) == ("EXPIRED", "AAPL 270115 230C can no longer trade")
+
+
+def test_brings_its_target_and_stop_along(desk, algos):
+    algos.start(wait("AAPL", 95, exit={"take_profit": 105, "stop_loss": 90}))
+    prices(desk, aapl=95)
+    algos.tick()
+    assert desk.engine.positions["AAPL"].quantity == 100
+    [exit] = [v.algo for v in algos.views() if v.algo.request.strategy == "EXIT"]
+    assert (exit.status, exit.stop_price) == ("RUNNING", 90)  # from the moment it filled
+    prices(desk, aapl=90)
+    algos.tick()
+    assert desk.engine.positions["AAPL"].quantity == 0 and exit.status == "COMPLETED"
+
+
+def test_a_restart_does_not_lose_the_exit(tmp_path):
+    store = Store(tmp_path / "x.db")
+    desk = Desk(store)
+    prices(desk)
+    algos = AlgoManager(desk.engine)
+    algos.start(wait("AAPL", 95, limit_price=94, exit={"trail_by": 3}))
+    for aapl in (95, 94):  # sent before one restart, filled after it
+        desk = Desk(store)
+        for order in desk.engine.open_orders():
+            desk.venues["EQUITY"].restore(order)
+        algos = AlgoManager(desk.engine)
+        prices(desk, aapl=aapl)
+        algos.tick()
+    algos.tick()
+    exits = [v.algo for v in algos.views() if v.algo.request.strategy == "EXIT"]
+    assert [(e.status, e.stop_price) for e in exits] == [("RUNNING", 91)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"when": "AAPL", "price": 95, "exit": {"stop_loss": 96}}, "below 95"),
+        ({"limit_price": 98, "exit": {"take_profit": 97}}, "above 98"),
+        ({"exit": {"take_profit": 90, "stop_loss": 95}}, "above the stop"),
+        ({"exit": {"stop_loss": "90.001"}}, "multiples"),
+    ],
+)
+def test_exits_that_make_no_sense(algos, changes, reason):
+    with pytest.raises(AlgoRefused, match=reason):
+        algos.start(wait(**changes))
+
+
+def test_not_sent_if_the_price_is_past_the_stop_by_then(desk, algos):
+    algo = algos.start(wait(exit={"stop_loss": 90}))
+    prices(desk, aapl=89, spy=610)
+    algos.tick()
+    assert algo.status == "STOPPED" and "Not sent" in algo.reason and not desk.engine.orders
+
+
+def test_only_a_wait_can_have_an_exit():
+    with pytest.raises(ValidationError):
+        AlgoRequest(client_order_id="t", strategy="TWAP", symbol="AAPL", side="BUY", quantity=1,
+                    minutes=1, slices=2, exit={"stop_loss": 9})  # fmt: skip
