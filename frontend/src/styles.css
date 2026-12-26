@@ -66,6 +66,9 @@ td small { display: block; color: var(--muted); font-size: 12px; white-space: no
 .instrument { text-align: left; width: 100%; }
 .instrument strong, .instrument span { display: block; }
 .instrument span { color: var(--muted); font-size: 12px; }
+.named { display: flex; align-items: center; gap: 8px; }
+.star { color: var(--muted); font-size: 15px; line-height: 1; padding: 4px 2px; }
+.star:hover, .star[aria-pressed="true"] { color: var(--mango); }
 .quote { padding: 4px 8px; border-radius: 4px; background: var(--raised); font-weight: 600; min-width: 76px; text-align: right; }
 tr[aria-selected="true"] .quote { background: var(--surface); }
 .market tr .quote.buy:hover { background: var(--buy); color: #0b1220; }

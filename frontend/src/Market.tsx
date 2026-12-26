@@ -3,7 +3,11 @@ import type { Alert, AssetClass, Instrument, MarketRow, Position, Side } from ".
 import { day, money, number, price, quantity } from "./format";
 import { OptionChain } from "./OptionChain";
 import { PriceChart } from "./PriceChart";
+import { Star } from "./Star";
 import { type CurvePoint, YieldCurve } from "./YieldCurve";
+
+/** What the market panel shows: one product, or the user's own list. */
+export type MarketTab = AssetClass | "WATCHLIST";
 
 export const TABS: { id: AssetClass; label: string }[] = [
   { id: "EQUITY", label: "Stocks" },
@@ -39,7 +43,8 @@ const yieldColumn: Column = {
 };
 const expiry: Column = { label: "Last trade", render: (i) => i.expiry && day(i.expiry) };
 
-const COLUMNS: Record<AssetClass, Column[]> = {
+const COLUMNS: Record<MarketTab, Column[]> = {
+  WATCHLIST: [change, { label: "Product", render: (i) => TABS.find((t) => t.id === i.asset_class)?.label }],
   EQUITY: [change],
   FX: [change],
   FUTURE: [
@@ -64,22 +69,25 @@ const COLUMNS: Record<AssetClass, Column[]> = {
 interface Props {
   instruments: Map<string, Instrument>;
   rows: MarketRow[];
-  tab: AssetClass;
-  onTab: (tab: AssetClass) => void;
+  tab: MarketTab;
+  onTab: (tab: MarketTab) => void;
   selected: string;
   /** Prices come from a broker, so there may be none yet. */
   waiting: boolean;
   position: Position | undefined;
   alerts: Alert[];
+  watchlist: string[];
   onPick: (symbol: string, side?: Side) => void;
 }
 
-export function Market({ instruments, rows, tab, onTab, selected, waiting, position, alerts, onPick }: Props) {
+export function Market({ instruments, rows, tab, onTab, selected, waiting, position, alerts, watchlist, onPick }: Props) {
   const listed = rows.flatMap((row) => {
     const i = instruments.get(row.quote.symbol);
     return i && row.listed ? [{ i, row }] : [];
   });
-  const shown = listed.filter(({ i }) => i.asset_class === tab);
+  const shown = tab === "WATCHLIST"
+    ? watchlist.flatMap((symbol) => listed.find(({ i }) => i.symbol === symbol) ?? [])
+    : listed.filter(({ i }) => i.asset_class === tab);
   const current = listed.find(({ i }) => i.symbol === selected);
   const columns = COLUMNS[tab];
   const isRate = tab === "REPO" || tab === "YIELD";
@@ -92,7 +100,7 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
   return (
     <section className="panel market">
       <nav className="tabs" aria-label="Asset class">
-        {TABS.map((t) => (
+        {[{ id: "WATCHLIST" as const, label: "Watchlist" }, ...TABS].map((t) => (
           <button key={t.id} aria-current={t.id === tab} onClick={() => onTab(t.id)}>
             {t.label}
           </button>
@@ -103,7 +111,10 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
         {tab === "OPTION" && (
           <OptionChain options={shown} listed={listed} selected={selected} onPick={onPick} />
         )}
-        {tab !== "OPTION" && <table>
+        {tab === "WATCHLIST" && !shown.length && (
+          <p className="empty">Nothing here yet. Click the ☆ next to anything in the other tabs to add it.</p>
+        )}
+        {tab !== "OPTION" && shown.length > 0 && <table>
           <thead>
             <tr>
               <th className="text">Instrument</th>
@@ -118,7 +129,8 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
           <tbody>
             {shown.map(({ i, row }) => (
               <tr key={i.symbol} aria-selected={i.symbol === selected}>
-                <td className="text">
+                <td className="text named">
+                  <Star symbol={i.symbol} watched={watchlist.includes(i.symbol)} />
                   <button className="instrument" onClick={() => onPick(i.symbol)}>
                     <strong>{i.symbol}</strong>
                     <span>{i.name}</span>
@@ -153,7 +165,7 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
       <div className="charts">
         {tab === "YIELD" && <YieldCurve points={curve} />}
         {current && (
-          <PriceChart key={selected} instrument={current.i} mid={mid(current.row)}
+          <PriceChart key={selected} instrument={current.i} watched={watchlist.includes(selected)} mid={mid(current.row)}
             alerts={alerts.filter((a) => a.symbol === selected && !a.reached_at)}
             average={position && Number(position.quantity) ? Number(position.average_price) : undefined} />
         )}

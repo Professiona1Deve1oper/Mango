@@ -1,6 +1,7 @@
 import { type FormEvent, type PointerEvent, useEffect, useState } from "react";
 import { type Alert, type Instrument, post, remove } from "./api";
 import { price, snapToTick, time } from "./format";
+import { Star } from "./Star";
 import { useWidth } from "./useWidth";
 
 type Point = [at: number, value: number];
@@ -15,11 +16,12 @@ interface Props {
   mid: number;
   /** What the position was opened at, if there is one. */
   average: number | undefined;
+  watched: boolean;
   /** Those still waiting. */
   alerts: Alert[];
 }
 
-export function PriceChart({ instrument: i, mid, average, alerts }: Props) {
+export function PriceChart({ instrument: i, mid, average, watched, alerts }: Props) {
   const [figure, W] = useWidth();
   const [points, setPoints] = useState<Point[]>([]);
   const [hover, setHover] = useState<number>();
@@ -50,7 +52,7 @@ export function PriceChart({ instrument: i, mid, average, alerts }: Props) {
   if (points.length < 2) {
     return (
       <figure ref={figure}>
-        <Caption text={caption} instrument={i} alerts={alerts} />
+        <Caption text={caption} instrument={i} watched={watched} alerts={alerts} />
         <p className="empty" style={{ height: H }}>Collecting prices…</p>
       </figure>
     );
@@ -91,7 +93,7 @@ export function PriceChart({ instrument: i, mid, average, alerts }: Props) {
 
   return (
     <figure ref={figure}>
-      <Caption text={caption} instrument={i} alerts={alerts} />
+      <Caption text={caption} instrument={i} watched={watched} alerts={alerts} />
       <svg width={W} height={H} onPointerMove={track} onPointerLeave={() => setHover(undefined)}
         role="img" aria-label={`${caption}. Now ${price(last[1], i)}.`}>
         {[0.1, 0.5, 0.9].map((share) => {
@@ -127,7 +129,12 @@ export function PriceChart({ instrument: i, mid, average, alerts }: Props) {
   );
 }
 
-function Caption({ text, instrument: i, alerts }: { text: string; instrument: Instrument; alerts: Alert[] }) {
+function Caption({ text, instrument: i, watched, alerts }: {
+  text: string;
+  instrument: Instrument;
+  watched: boolean;
+  alerts: Alert[];
+}) {
   const [level, setLevel] = useState<string>();
   const [error, setError] = useState<string>();
 
@@ -144,7 +151,7 @@ function Caption({ text, instrument: i, alerts }: { text: string; instrument: In
 
   return (
     <figcaption>
-      {text}
+      <span><Star symbol={i.symbol} watched={watched} /> {text}</span>
       <span className="alerts">
         {alerts.map((a) => (
           <button key={a.id} className="action" title="Remove this alert"

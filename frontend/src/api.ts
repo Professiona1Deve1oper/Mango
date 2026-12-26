@@ -336,6 +336,8 @@ export interface Snapshot {
   upcoming: Upcoming[];
   algos: AlgoView[];
   alerts: Alert[];
+  /** Symbols, in the order added. Some may have expired since. */
+  watchlist: string[];
   rfqs: Rfq[];
   limits: RiskLimits;
   usage: Usage;

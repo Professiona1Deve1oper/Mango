@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { type AssetClass, post, type Side, useEms } from "./api";
+import { post, type Side, useEms } from "./api";
 import { Blotter } from "./Blotter";
 import { day, money, pnl, tone } from "./format";
-import { Market } from "./Market";
+import { Market, type MarketTab } from "./Market";
 import { Notices } from "./Notices";
 import { Search } from "./Search";
 import { Ticket } from "./Ticket";
@@ -19,7 +19,7 @@ interface Pick {
 
 export function App() {
   const { instruments, snapshot, connected } = useEms();
-  const [tab, setTab] = useState<AssetClass>("EQUITY");
+  const [tab, setTab] = useState<MarketTab>("EQUITY");
   const [pick, setPick] = useState<Pick>({ symbol: "AAPL", side: "BUY", key: 0 });
   const [error, setError] = useState<string>();
 
@@ -28,9 +28,11 @@ export function App() {
   const choose = (symbol: string, side: Side = "BUY", quantity?: string) =>
     setPick((p) => ({ symbol, side, quantity, key: p.key + 1 }));
 
-  function openTab(next: AssetClass) {
+  function openTab(next: MarketTab) {
     setTab(next);
-    const first = [...instruments!.values()].find((i) => i.asset_class === next);
+    const first = next === "WATCHLIST"
+      ? snapshot!.watchlist.map((symbol) => instruments!.get(symbol)).find((i) => i && listed.has(i.symbol))
+      : [...instruments!.values()].find((i) => i.asset_class === next);
     if (first) choose(first.symbol);
   }
 
@@ -116,7 +118,8 @@ export function App() {
       <main>
         <Market instruments={instruments} rows={snapshot.market} tab={tab} onTab={openTab}
           selected={instrument.symbol}
-          waiting={!!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts} onPick={choose} />
+          waiting={tab !== "WATCHLIST" && !!broker?.products.includes(tab)} position={position} alerts={snapshot.alerts}
+          watchlist={snapshot.watchlist} onPick={choose} />
         <Ticket key={pick.key} instrument={instrument} row={row} initialSide={pick.side}
           initialQuantity={pick.quantity} focus={pick.focus} rfqs={snapshot.rfqs} orders={snapshot.orders}
           held={Number(position?.quantity ?? 0)} available={Number(funds.available)}

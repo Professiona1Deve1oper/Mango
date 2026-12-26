@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from ems.app import Simulation, create_app
 from ems.domain import OrderRequest
+from ems.store import Store
 
 LOCAL = "http://127.0.0.1:8000"
 STREAM = "ws://127.0.0.1:8000/ws"
@@ -48,6 +49,24 @@ def test_notes(client):
     assert rows[0]["note"] == 'Why, = quoted, "so"'
     assert client.put(path, json={"note": "x" * 501}).status_code == 422
     assert client.put("/api/orders/nope/note", json={"note": "x"}).status_code == 404
+
+
+def test_watchlist():
+    store = Store()
+
+    def watch(client, symbol, watched=True):
+        body = {"symbol": symbol, "watched": watched}
+        return client.put("/api/watchlist", json=body).status_code
+
+    sim = Simulation(seed=1, store=store)
+    with TestClient(create_app(seed=1), base_url=LOCAL) as client:
+        assert [watch(client, s) for s in ("EUR/USD", "AAPL", "EUR/USD", "nope")] == [204, 204, 204, 404]
+        assert client.get("/api/snapshot").json()["watchlist"] == ["AAPL", "EUR/USD"]
+        assert watch(client, "AAPL", False) == watch(client, "AAPL", False) == 204
+        assert client.get("/api/snapshot").json()["watchlist"] == ["EUR/USD"]
+    sim.watchlist = ["AAPL 200101 100C"]  # long gone
+    sim.watch("SPY", True)
+    assert Simulation(seed=1, store=store).watchlist == ["SPY"]
 
 
 def test_history_grows_and_unknown_symbols_are_empty():

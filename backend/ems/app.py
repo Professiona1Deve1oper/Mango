@@ -125,6 +125,7 @@ class Snapshot:
     upcoming: list[Upcoming]
     algos: list[AlgoView]
     alerts: list[Alert]
+    watchlist: list[str]  # in the order added
     rfqs: list[Rfq]
     limits: RiskLimits
     usage: Usage
@@ -150,6 +151,11 @@ class Trade(BaseModel):
 
 class Note(BaseModel):
     note: str = Field(max_length=500)
+
+
+class Watch(BaseModel):
+    symbol: str
+    watched: bool
 
 
 class AcceptQuote(BaseModel):
@@ -255,6 +261,7 @@ class Simulation:
         self.algos = AlgoManager(self.engine)
         self.alerts = AlertBook(self.store)
         self.rfqs = RfqDesk(self.engine, seed)
+        self.watchlist: list[str] = json.loads(self.store.get("watchlist") or "[]")
         # Mid prices for the chart, as (milliseconds, price). Not kept over a restart.
         self.history: defaultdict[str, deque[tuple[int, float]]] = defaultdict(
             lambda: deque(maxlen=CHART_POINTS)
@@ -410,6 +417,16 @@ class Simulation:
             e.stop_for_loss()
             self.algos.stop_for_loss()
 
+    def watch(self, symbol: str, watched: bool) -> None:
+        # Those that have expired leave with the next change. While options still wait
+        # for a real price, one that is missing may only be late.
+        kept = [
+            s for s in self.watchlist
+            if s != symbol and (self._awaited or s in self.listed)
+        ]  # fmt: skip
+        self.watchlist = [*kept, symbol] if watched else kept
+        self.store.put("watchlist", json.dumps(self.watchlist))
+
     def save_market(self) -> None:
         account = self.engine.account(self.engine.position_views())
         self.store.save_day(self.engine.date.isoformat(), account_json.dump_json(account).decode())
@@ -445,6 +462,7 @@ class Simulation:
             upcoming=e.upcoming(),
             algos=self.algos.views(HISTORY),
             alerts=self.alerts.alerts[::-1],
+            watchlist=self.watchlist,
             rfqs=self.rfqs.recent(),
             limits=e.limits,
             usage=e.risk_usage(),
@@ -676,6 +694,13 @@ def create_app(
     @app.delete("/api/alerts/{alert_id}", status_code=204)
     async def remove_alert(alert_id: int) -> None:
         simulation.alerts.remove(alert_id)
+        await publish()
+
+    @app.put("/api/watchlist", status_code=204)
+    async def watch(body: Watch) -> None:
+        if body.watched and body.symbol not in simulation.listed:
+            raise HTTPException(404, "That is not listed")
+        simulation.watch(body.symbol, body.watched)
         await publish()
 
     @app.post("/api/transfers")
