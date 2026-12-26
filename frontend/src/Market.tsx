@@ -183,7 +183,7 @@ export function Market({ instruments, rows, tab, onTab, selected, waiting, posit
       <div className="charts">
         {tab === "YIELD" && <YieldCurve points={curve} />}
         {current && (
-          <PriceChart key={selected} instrument={current.i} watched={watchlist.includes(selected)} fills={fills} mid={mid(current.row)}
+          <PriceChart key={selected} symbols={listed.map((l) => l.i.symbol)} instrument={current.i} watched={watchlist.includes(selected)} fills={fills} mid={mid(current.row)}
             alerts={alerts.filter((a) => a.symbol === selected && !a.reached_at)}
             average={position && Number(position.quantity) ? Number(position.average_price) : undefined} />
         )}

@@ -278,3 +278,10 @@ dialog dl div { display: grid; grid-template-columns: 80px 1fr; gap: 12px; paddi
 kbd { padding: 1px 6px; font: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; }
 .rungs ol { max-height: 110px; margin: 0 0 4px; padding: 0; overflow-y: auto; list-style: none; font-variant-numeric: tabular-nums; }
 .account-alert { padding: 6px 16px; }
+.charts .line.other { stroke: var(--smooth); }
+.charts .dot.other { fill: var(--smooth); }
+.legend i.other { border-color: var(--smooth); }
+.compare { position: relative; }
+.compare p { display: flex; flex-wrap: wrap; align-items: center; margin: 2px 0 0; }
+.compare .legend { margin-right: 12px; }
+.compare-with { width: 130px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }

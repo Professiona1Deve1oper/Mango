@@ -27,7 +27,7 @@ simulated money.
   `b` and `s` switch between buy and sell.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.
 - **Charts:** prices over the last hour, day or week, with your own trades and average cost marked, and an
-  average line to show the direction. Longer ones cover the time Mango was running.
+  average line to show the direction. Any two instruments can be compared on one chart. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
   before you send. Or give the share of your money each stock should have, and Mango works
   out the orders.

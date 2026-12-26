@@ -1,6 +1,7 @@
 import { type FormEvent, type PointerEvent, useEffect, useState } from "react";
 import { type Alert, type Fill, type Instrument, post, remove } from "./api";
 import { price, quantity, sideLabel, snapToTick, time } from "./format";
+import { CompareChart } from "./CompareChart";
 import { movingAverage } from "./smooth";
 import { Star } from "./Star";
 import { useWidth } from "./useWidth";
@@ -31,11 +32,15 @@ interface Props {
   watched: boolean;
   /** Those still waiting. */
   alerts: Alert[];
+  /** Everything it can be compared with. */
+  symbols: string[];
 }
 
 export function PriceChart(props: Props) {
   const [span, setSpan] = useState<Span>("hour");
   const [smooth, setSmooth] = useState(() => localStorage.getItem(SMOOTH) !== null);
+
+  const [other, setOther] = useState<string>();
 
   function onSmooth() {
     if (smooth) localStorage.removeItem(SMOOTH);
@@ -44,7 +49,7 @@ export function PriceChart(props: Props) {
   }
 
   return <Chart key={`${props.instrument.symbol} ${span}`} {...props} span={span} onSpan={setSpan}
-    smooth={smooth} onSmooth={onSmooth} />;
+    smooth={smooth} onSmooth={onSmooth} other={other} onOther={setOther} />;
 }
 
 interface Look {
@@ -53,10 +58,13 @@ interface Look {
   /** Whether to draw the average line. */
   smooth: boolean;
   onSmooth: () => void;
+  /** What it is compared with, if anything. */
+  other: string | undefined;
+  onOther: (symbol: string | undefined) => void;
 }
 
-function Chart({ instrument: i, mid, average, fills, watched, alerts, ...look }: Props & Look) {
-  const { span, smooth } = look;
+function Chart({ instrument: i, mid, average, fills, watched, alerts, symbols, ...look }: Props & Look) {
+  const { span, smooth, other } = look;
   const [figure, W] = useWidth();
   const { length, spacing, covers } = SPANS[span];
   const [recorded, setPoints] = useState<Point[]>([]);
@@ -87,11 +95,20 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, ...look }:
   const isRate = i.asset_class === "REPO" || i.asset_class === "YIELD";
   // The last one is the price now, as points can be minutes apart.
   const points: Point[] = recorded.length ? [...recorded, [Math.max(Date.now(), recorded.at(-1)![0] + 1), mid]] : [];
+  if (other) {
+    return (
+      <figure ref={figure}>
+        <Caption text={`${i.symbol} and ${other}, change in ${span === "hour" ? "an hour" : `a ${span}`}`} instrument={i}
+          watched={watched} alerts={alerts} symbols={symbols} {...look} />
+        <CompareChart symbol={i.symbol} other={other} span={span} spacing={spacing} gap={GAP} moment={(at) => moment(at, span)} />
+      </figure>
+    );
+  }
   const name = `${i.symbol} ${isRate ? "mid rate, %" : "mid price"}`;
   if (points.length < 3) {
     return (
       <figure ref={figure}>
-        <Caption text={name} instrument={i} watched={watched} alerts={alerts} {...look} />
+        <Caption text={name} instrument={i} watched={watched} alerts={alerts} symbols={symbols} {...look} />
         <p className="empty" style={{ height: H }}>Collecting prices…</p>
       </figure>
     );
@@ -147,7 +164,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, ...look }:
 
   return (
     <figure ref={figure}>
-      <Caption text={caption} instrument={i} watched={watched} alerts={alerts} {...look} />
+      <Caption text={caption} instrument={i} watched={watched} alerts={alerts} symbols={symbols} {...look} />
       <svg width={W} height={H} onPointerMove={track} onPointerLeave={() => setHover(undefined)}
         role="img" aria-label={`${caption}. Now ${price(last[1], i)}.`}>
         {[0.1, 0.5, 0.9].map((share) => {
@@ -223,12 +240,14 @@ function moment(at: number, span: Span) {
   return date.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-function Caption({ text, instrument: i, watched, alerts, span, onSpan, smooth, onSmooth }: Look & {
+function Caption({ text, instrument: i, watched, alerts, symbols, span, onSpan, smooth, onSmooth, other, onOther }: Look & {
+  symbols: string[];
   text: string;
   instrument: Instrument;
   watched: boolean;
   alerts: Alert[];
 }) {
+  const [choosing, setChoosing] = useState(false);
   const [level, setLevel] = useState<string>();
   const [error, setError] = useState<string>();
 
@@ -252,10 +271,29 @@ function Caption({ text, instrument: i, watched, alerts, span, onSpan, smooth, o
             <button key={s} aria-pressed={s === span} onClick={() => onSpan(s)}>{SPANS[s].label}</button>
           ))}
         </span>
-        <button className="smooth-switch" aria-pressed={smooth} onClick={onSmooth}
+        {!other && <button className="smooth-switch" aria-pressed={smooth} onClick={onSmooth}
           title={`The average price of the last ${SPANS[span].covers}. It appears once there are that many prices.`}>
           <i /> Average
-        </button>
+        </button>}
+        {other ? (
+          <button className="action" onClick={() => onOther(undefined)}>Stop comparing</button>
+        ) : choosing ? (
+          <>
+            <input className="compare-with" list="comparable" autoFocus aria-label="Compare with" placeholder="Compare with"
+              onKeyDown={(e) => e.key === "Escape" && setChoosing(false)} onBlur={() => setChoosing(false)}
+              onChange={(e) => {
+                const text = e.target.value.trim().toLowerCase();
+                const symbol = symbols.find((s) => s.toLowerCase() === text && s !== i.symbol);
+                // A stock's symbol is also how its options start, so typing one takes the stock.
+                if (!symbol) return;
+                setChoosing(false);
+                onOther(symbol);
+              }} />
+            <datalist id="comparable">{symbols.filter((s) => s !== i.symbol).map((s) => <option key={s} value={s} />)}</datalist>
+          </>
+        ) : (
+          <button className="action" onClick={() => setChoosing(true)}>Compare…</button>
+        )}
         {alerts.map((a) => (
           <button key={a.id} className="action" title="Remove this alert"
             aria-label={`Remove alert at ${price(a.price, i)}`}
