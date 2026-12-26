@@ -11,7 +11,7 @@ import logging
 import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -45,6 +45,7 @@ from .domain import (
     Settlement,
     Side,
     Transfer,
+    now,
 )
 from .engine import (
     Account,
@@ -75,6 +76,7 @@ TICK_SECONDS = 0.5
 SAVE_MARKET_EVERY = 10  # ticks
 CHART_EVERY = 4  # ticks
 CHART_POINTS = 1800  # an hour
+SAVE_PRICES_EVERY = timedelta(minutes=5)
 DAYS_SHOWN = 90
 HISTORY = 200  # closed orders and fills sent to the screen
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -184,6 +186,10 @@ quotes_json = TypeAdapter(list[Quote])
 account_json = TypeAdapter(Account)
 
 
+def _ms(at: datetime) -> int:
+    return int(at.timestamp() * 1000)
+
+
 def to_csv(kind: type, rows: list, leave_out: tuple[str, ...] = ()) -> str:
     names = [f.name for f in dataclasses.fields(kind) if f.name not in leave_out]
 
@@ -198,6 +204,18 @@ def to_csv(kind: type, rows: list, leave_out: tuple[str, ...] = ()) -> str:
     writer.writerow(names)
     writer.writerows([text(getattr(row, name)) for name in names] for row in rows)
     return out.getvalue()
+
+
+class Span(StrEnum):
+    """How far back a price chart goes."""
+
+    HOUR = "hour"
+    DAY = "day"
+    WEEK = "week"
+
+    @property
+    def length(self) -> timedelta:
+        return timedelta(**{f"{self}s": 1})
 
 
 class Export(StrEnum):
@@ -262,7 +280,9 @@ class Simulation:
         self.alerts = AlertBook(self.store)
         self.rfqs = RfqDesk(self.engine, seed)
         self.watchlist: list[str] = json.loads(self.store.get("watchlist") or "[]")
-        # Mid prices for the chart, as (milliseconds, price). Not kept over a restart.
+        # Mid prices for the chart, as (milliseconds, price). Those for longer charts are
+        # further apart, and kept in the store.
+        self._prices_saved_at: datetime | None = None
         self.history: defaultdict[str, deque[tuple[int, float]]] = defaultdict(
             lambda: deque(maxlen=CHART_POINTS)
         )
@@ -360,9 +380,29 @@ class Simulation:
             self._start_on_real_prices(arrived)
         if next(self._ticks) % CHART_EVERY == 0:
             for q in quotes:
-                self.history[q.symbol].append((int(q.ts.timestamp() * 1000), float(q.mid)))
+                self.history[q.symbol].append((_ms(q.ts), float(q.mid)))
+        self._save_prices()
         for quote in simulated:
             self.venues[instruments[quote.symbol].asset_class].on_quote(quote)
+
+    def _save_prices(self) -> None:
+        at = now()
+        if self._prices_saved_at and at - self._prices_saved_at < SAVE_PRICES_EVERY:
+            return
+        self._prices_saved_at = at
+        # Leaving out what has not moved for want of new prices, as when a market is shut.
+        mids = {
+            s: float(q.mid) for s, q in self.engine.quotes.items() if at - q.ts < SAVE_PRICES_EVERY
+        }  # fmt: skip
+        self.store.save_prices(_ms(at), mids, forget_before=_ms(at - Span.WEEK.length))
+
+    def past_prices(self, symbol: str, span: Span) -> list[tuple[int, float]]:
+        """Mid prices for a chart, oldest first, as (milliseconds, price)."""
+        saved = self.store.prices(symbol, _ms(now() - span.length))
+        if span is not Span.HOUR:
+            return saved
+        live = self.history.get(symbol, ())
+        return [p for p in saved if not live or p[0] < live[0][0]] + list(live)
 
     def _start_on_real_prices(self, arrived: set[str]) -> None:
         """List options around the real prices of these stocks, now that they are known."""
@@ -526,8 +566,8 @@ def create_app(
         return simulation.snapshot()
 
     @app.get("/api/history")
-    async def history(symbol: str) -> list[tuple[int, float]]:
-        return list(simulation.history.get(symbol, ()))
+    async def history(symbol: str, span: Span = Span.HOUR) -> list[tuple[int, float]]:
+        return simulation.past_prices(symbol, span)
 
     @app.get("/api/export/{what}.csv")
     async def export(what: Export) -> Response:

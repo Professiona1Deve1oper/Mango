@@ -25,6 +25,7 @@ simulated money.
 - **Keyboard:** press `/` to find an instrument, type a quantity and press Enter to send.
   `b` and `s` switch between buy and sell.
 - **Watchlist:** star anything, of any product, to keep it together in one tab.
+- **Charts:** prices over the last hour, day or week. Longer ones cover the time Mango was running.
 - **Baskets:** type many orders, or paste them from a spreadsheet, and have them all checked
   before you send.
 - **Execution:** spread an order over time (TWAP), hide its full size (iceberg), or ask

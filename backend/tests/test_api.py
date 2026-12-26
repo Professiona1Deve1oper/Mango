@@ -1,12 +1,16 @@
 import csv
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from ems.app import Simulation, create_app
+from ems import app
+from ems.app import Simulation, Span, create_app
 from ems.domain import OrderRequest
+from ems.market_data import SimulatedMarket
 from ems.store import Store
 
 LOCAL = "http://127.0.0.1:8000"
@@ -49,6 +53,31 @@ def test_notes(client):
     assert rows[0]["note"] == 'Why, = quoted, "so"'
     assert client.put(path, json={"note": "x" * 501}).status_code == 422
     assert client.put("/api/orders/nope/note", json={"note": "x"}).status_code == 404
+
+
+def test_longer_charts_survive_a_restart(monkeypatch):
+    clock = [datetime(2026, 12, 14, 15, tzinfo=UTC)]
+    tick = SimulatedMarket.tick
+    monkeypatch.setattr(app, "now", lambda: clock[0])
+    monkeypatch.setattr(
+        SimulatedMarket, "tick", lambda *args: [replace(q, ts=clock[0]) for q in tick(*args)]
+    )
+    store = Store()
+    sim = Simulation(seed=1, store=store)
+    for _ in range(3 * 24 * 4):  # three days, a quarter of an hour at a time
+        clock[0] += timedelta(minutes=15)
+        sim.tick()
+    assert len(sim.past_prices("AAPL", Span.WEEK)) == 289
+    again = Simulation(seed=2, store=store)
+    day = again.past_prices("AAPL", Span.DAY)
+    assert 96 <= len(day) <= 98
+    assert day == sorted(day)
+    hour = again.past_prices("AAPL", Span.HOUR)
+    assert len(hour) >= 4 and hour == sorted(hour)
+    clock[0] += timedelta(days=8)
+    again.tick()
+    assert len(again.past_prices("AAPL", Span.WEEK)) == 1
+    assert again.past_prices("nope", Span.WEEK) == []
 
 
 def test_watchlist():

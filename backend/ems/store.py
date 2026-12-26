@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS ledger (
 );
 CREATE TABLE IF NOT EXISTS algos (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS days (date TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prices (
+    symbol TEXT, at INTEGER, mid REAL, PRIMARY KEY (symbol, at)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, body TEXT NOT NULL);
 """
 
@@ -124,6 +127,21 @@ class Store:
 
     def save_day(self, date: str, body: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO days VALUES (?, ?)", (date, body))
+
+    def save_prices(self, at: int, mids: Mapping[str, float], forget_before: int) -> None:
+        """Past mid prices for the chart. Times are in milliseconds."""
+        self._db.execute("BEGIN IMMEDIATE")
+        self._db.executemany(
+            "INSERT OR REPLACE INTO prices VALUES (?, ?, ?)",
+            [(symbol, at, mid) for symbol, mid in mids.items()],
+        )
+        self._db.execute("DELETE FROM prices WHERE at < ?", (forget_before,))
+        self._db.execute("COMMIT")
+
+    def prices(self, symbol: str, since: int) -> list[tuple[int, float]]:
+        return self._db.execute(
+            "SELECT at, mid FROM prices WHERE symbol = ? AND at >= ? ORDER BY at", (symbol, since)
+        ).fetchall()
 
     def get(self, name: str) -> str | None:
         row = self._db.execute("SELECT body FROM settings WHERE name = ?", (name,)).fetchone()

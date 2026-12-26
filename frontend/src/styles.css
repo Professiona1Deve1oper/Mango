@@ -105,6 +105,9 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
 .charts { display: flex; border-top: 1px solid var(--line); flex-shrink: 0; }
 .charts figure { flex: 1; min-width: 0; padding: 10px 16px 6px; position: relative; }
 .charts figcaption { color: var(--muted); }
+.spans { display: inline-flex; gap: 10px; margin-right: 8px; }
+.spans button:hover, .spans [aria-pressed="true"] { color: var(--text); }
+.spans [aria-pressed="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .charts svg { display: block; width: 100%; }
 .charts text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .charts .value { fill: var(--text); font-weight: 600; }
