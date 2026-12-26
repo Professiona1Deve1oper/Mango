@@ -18,6 +18,7 @@ from .domain import (
     OrderRequest,
     Settlement,
     Transfer,
+    now,
 )
 
 Entry = Fill | Settlement | Transfer | CashInterest
@@ -54,6 +55,7 @@ class Store:
         """Without a path, state lives in memory only."""
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
         # One connection, used only from the event loop thread. Tests create the
         # app on one thread and run it on another, hence check_same_thread.
         self._db = sqlite3.connect(
@@ -149,6 +151,31 @@ class Store:
 
     def put(self, name: str, body: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, body))
+
+    def start_over(self, first: Transfer) -> Path | None:
+        """Forget all trading, and begin with `first` as the only cash.
+
+        Everything is first copied to a new file, whose path is returned. The market,
+        limits, alerts and watchlist stay. In memory there is no copy.
+        """
+        copy = None
+        if self.path:
+            copy = self.path.with_name(f"{self.path.stem}-until-{now():%Y%m%d-%H%M%S-%f}.db")
+            self._db.execute("VACUUM INTO ?", (str(copy),))
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            for table in ("orders", "ledger", "algos", "days", "instruments"):
+                self._db.execute(f"DELETE FROM {table}")
+            self._db.execute("DELETE FROM settings WHERE name IN ('trade_date', 'loss_stopped')")
+            self._db.execute(
+                "INSERT INTO ledger (kind, body) VALUES ('transfer', ?)",
+                (_ledger_types["transfer"].dump_json(first).decode(),),
+            )
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+        return copy
 
     def close(self) -> None:
         self._db.close()

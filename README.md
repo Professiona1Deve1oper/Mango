@@ -74,8 +74,9 @@ cd backend && .venv/bin/pytest
 ```
 
 Orders, fills and positions are saved in `data/mango.db` and are still there after a
-restart. To start afresh, stop the server and delete that file. Set `MANGO_DB` to keep
-it somewhere else.
+restart. To start afresh, with as much cash as you like, use "Start over" on the Cash and
+margin tab. It saves the old account to its own file in the same folder first. Set
+`MANGO_DB` to a file's path to open an old account, or to keep yours somewhere else.
 
 ## Paper trading with Alpaca
 

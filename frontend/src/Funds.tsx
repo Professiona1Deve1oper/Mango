@@ -3,11 +3,56 @@ import { post, type Snapshot, type Transfer } from "./api";
 import { day, money, number, time } from "./format";
 import { TABS } from "./Market";
 
+function StartOver({ onKeep }: { onKeep: () => void }) {
+  const [cash, setCash] = useState("10000000");
+  const [busy, setBusy] = useState(false);
+  const [copy, setCopy] = useState<string | null>();
+  const [error, setError] = useState<string>();
+
+  async function start(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      setCopy(await post<string | null>("/api/start-over", { cash }));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  if (copy !== undefined) {
+    return (
+      <div className="hedges" role="alertdialog" aria-label="Start over">
+        <span>You have a new account.{copy && ` The old one is saved in ${copy}`}</span>
+        {/* A fresh page, so that nothing on it still refers to the old account. */}
+        <button className="action" autoFocus onClick={() => location.reload()}>Continue</button>
+      </div>
+    );
+  }
+  return (
+    <form className="hedges" role="alertdialog" aria-label="Start over" onSubmit={start}>
+      <span>
+        This clears every position, order and result, and cancels what is still working. A copy is saved first.
+        Risk limits, alerts and the watchlist stay.
+      </span>
+      <label>
+        Starting cash in USD{" "}
+        <input type="number" required min="1000" max="100000000000" step="0.01" value={cash}
+          onChange={(e) => setCash(e.target.value)} />
+      </label>
+      <button className="action danger" disabled={busy}>Start over now</button>
+      <button type="button" className="action" autoFocus onClick={onKeep}>Keep this account</button>
+      {error && <span role="alert" className="loss">{error}</span>}
+    </form>
+  );
+}
+
 /** The cash balance, what it is tied up in, and money paid in and out. */
 export function Funds({ snapshot }: { snapshot: Snapshot }) {
   const { funds, account, transfers, cash_interest } = snapshot;
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
 
   async function move(event: FormEvent<HTMLFormElement>) {
@@ -63,8 +108,12 @@ export function Funds({ snapshot }: { snapshot: Snapshot }) {
         </label>
         <button className="action" value="in" disabled={busy}>Deposit</button>
         <button className="action" value="out" disabled={busy}>Withdraw</button>
+        {!snapshot.broker && !starting && (
+          <button type="button" className="action" onClick={() => setStarting(true)}>Start over…</button>
+        )}
         {error && <span role="alert" className="loss">{error}</span>}
       </form>
+      {starting && <StartOver onKeep={() => setStarting(false)} />}
       <table>
         <thead>
           <tr>

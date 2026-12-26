@@ -8,6 +8,7 @@ import io
 import itertools
 import json
 import logging
+import sqlite3
 import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -178,6 +179,10 @@ class TransferRequest(BaseModel):
         return amount
 
 
+class NewAccount(BaseModel):
+    cash: Annotated[Decimal, Field(ge=1000, le=10**11, decimal_places=2)]
+
+
 class KillSwitch(BaseModel):
     engaged: bool
 
@@ -246,6 +251,7 @@ class Simulation:
     ):
         self.store = store or Store()
         self.broker = broker
+        self._seed = seed
         self._claim_store()
         self.market = SimulatedMarket(seed)
         if saved := self.store.get("market"):
@@ -467,6 +473,14 @@ class Simulation:
         ]  # fmt: skip
         self.watchlist = [*kept, symbol] if watched else kept
         self.store.put("watchlist", json.dumps(self.watchlist))
+
+    def start_over(self, cash: Decimal) -> tuple["Simulation", Path | None]:
+        """A new account in the same market, and where the old one was copied to."""
+        self.save_market()
+        copy = self.store.start_over(Transfer(cash, dates.trade_date()))
+        fresh = Simulation(self._seed, self.store)
+        fresh.history = self.history
+        return fresh, copy
 
     def save_market(self) -> None:
         account = self.engine.account(self.engine.position_views())
@@ -760,6 +774,21 @@ def create_app(
             raise HTTPException(409, str(refused)) from None
         await publish()
         return entry
+
+    @app.post("/api/start-over")
+    async def start_over(body: NewAccount) -> str | None:
+        """Begin again with a new account. Returns the file that keeps the old one."""
+        nonlocal simulation, engine
+        if broker:
+            raise HTTPException(409, "This only works for the simulated market")
+        try:
+            simulation, copy = simulation.start_over(body.cash)
+        except sqlite3.Error as error:
+            log.exception("Could not start over")
+            raise HTTPException(500, f"Nothing was changed: {error}") from None
+        engine = simulation.engine
+        await publish()
+        return str(copy) if copy else None
 
     @app.put("/api/risk-limits", status_code=204)
     async def risk_limits(limits: RiskLimits) -> None:
