@@ -130,6 +130,7 @@ tr[aria-selected="true"] .quote { background: var(--surface); }
   .ticket { overflow: visible; }
   .charts { flex-direction: column; }
 }
+.plan { display: block; color: var(--muted); }
 .actions { display: inline-flex; align-items: center; gap: 6px; }
 .amend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 4px 0; }
 .amend label { color: var(--muted); display: flex; align-items: center; gap: 8px; }
@@ -289,3 +290,17 @@ kbd { padding: 1px 6px; font: inherit; background: var(--raised); border: 1px so
 .basket form input { width: 180px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
 .chip { display: inline-flex; gap: 2px; }
 .shock input.name:not([type="checkbox"]) { width: 180px; }
+
+/* Numbers must not end up half hidden behind the buttons, so on narrower screens this
+   table leaves out what is also under Performance: fees, then interest,
+   then realized gains. Below that goes the average price, which is also on the chart. */
+.blotter .positions th, .blotter .positions td { padding-inline: 5px; }
+.blotter .positions th:first-child, .blotter .positions td:first-child { padding-left: 16px; }
+.blotter .positions .actions { gap: 4px; }
+.blotter .positions .action { padding-inline: 6px; }
+@media (min-width: 901px) {
+  @media (max-width: 1560px) { .positions tr > :nth-child(8) { display: none; } }
+  @media (max-width: 1500px) { .positions tr > :nth-child(7) { display: none; } }
+  @media (max-width: 1410px) { .positions tr > :nth-child(6) { display: none; } }
+  @media (max-width: 1310px) { .positions tr > :nth-child(3) { display: none; } }
+}

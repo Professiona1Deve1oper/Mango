@@ -239,7 +239,7 @@ function Positions({ rows, instruments, algos, listed, market, onClose }: {
   const [rolling, setRolling] = useState<string>();
   if (!rows.length) return <p className="empty">No positions yet. Fills will show up here.</p>;
   return (
-    <table>
+    <table className="positions">
       <thead>
         <tr>
           <th className="text">Instrument</th><th>Quantity</th><th>Average</th><th>Mark</th>
@@ -257,7 +257,10 @@ function Positions({ rows, instruments, algos, listed, market, onClose }: {
           return (
             <Fragment key={p.symbol}>
             <tr className={flat ? "muted" : ""}>
-              <td className="text"><strong>{p.symbol}</strong></td>
+              <td className="text">
+                <strong>{p.symbol}</strong>
+                {exit && <small className="plan">{exitPlan(exit, i)}</small>}
+              </td>
               <td>{quantity(p.quantity)}</td>
               <td>{flat ? "" : price(p.average_price, i)}</td>
               <td>{p.mark && price(p.mark, i)}</td>
@@ -273,7 +276,6 @@ function Positions({ rows, instruments, algos, listed, market, onClose }: {
                   <span className="actions">
                     {exit ? (
                       <>
-                        <span className="muted">{exitPlan(exit, i)}</span>
                         {exit.algo.request.strategy === "EXIT" && !exit.algo.triggered && (
                           <button className="action" aria-expanded={protecting === p.symbol}
                             onClick={() => setProtecting(protecting === p.symbol ? undefined : p.symbol)}>
