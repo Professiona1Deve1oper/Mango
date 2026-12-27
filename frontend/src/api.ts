@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { setNow } from "./now";
 
 export type AssetClass = "EQUITY" | "OPTION" | "FUTURE" | "BOND" | "REPO" | "YIELD" | "FX";
 export type Side = "BUY" | "SELL";
@@ -396,6 +397,7 @@ export interface Snapshot {
   kill_switch: boolean;
   /** Today's loss reached its limit, so only closing is allowed. */
   loss_stopped: boolean;
+  now: string;
   trade_date: string;
   /** Changes whenever the instruments do. */
   listing: number;
@@ -493,6 +495,7 @@ export function useEms() {
         const next: Snapshot = JSON.parse(new TextDecoder().decode(message.data));
         if (loadedFor && loadedFor !== next.listing) loadInstruments().catch(() => socket?.close());
         loadedFor = next.listing;
+        setNow(next.now);
         setSnapshot(next);
         setConnected(true);
       };

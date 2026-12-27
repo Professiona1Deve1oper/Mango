@@ -153,6 +153,7 @@ class Snapshot:
     days: list[Day]  # newest first; the first is today so far
     kill_switch: bool
     loss_stopped: bool  # today's loss reached its limit
+    now: datetime
     trade_date: date
     listing: int  # instruments change when this does
     broker: BrokerStatus | None  # None when everything is simulated
@@ -591,6 +592,7 @@ class Simulation:
             days=self._days(account),
             kill_switch=e.kill_switch,
             loss_stopped=e.loss_stopped,
+            now=now(),
             trade_date=e.date,
             listing=self.listing,
             broker=self.broker.status() if self.broker else None,

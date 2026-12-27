@@ -25,6 +25,7 @@ from .stress import Shock
 DAYS = 45
 CHARTED_DAYS = 8  # calendar days with a price every five minutes, for the charts
 OPEN, CLOSE = time(9, 30), time(16)
+IN_THE_BOOKS = datetime(2026, 12, 23, 11, 30, tzinfo=dates.NEW_YORK)
 MOVES_A_DAY = 2340  # of the simulated market, which gives each day a realistic range
 
 
@@ -384,5 +385,8 @@ def build(path: Path, until: datetime | None = None, seed: int = 9) -> None:
                 left.pop(0).do(trader)
             sim.save_market()
         sim.store.close()
+        # Left behind if Mango was stopped abruptly, and they belong to the old file.
+        for old in ("-wal", "-shm", "-journal"):
+            path.with_name(path.name + old).unlink(missing_ok=True)
         os.replace(part, path)
     logging.getLogger(__name__).info("Made %s", path)

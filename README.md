@@ -80,6 +80,10 @@ account, and you can delete `data/example.db` to get a new one:
 cd backend && .venv/bin/python -m ems --example
 ```
 
+To follow the books in `docs/`, use `--study` instead. It opens the account the books are
+about, at 11:30 on 23 December 2026, with every number as printed. It starts again from there
+each time, so you can try anything.
+
 On Windows, use `.venv\Scripts\` in place of
 `.venv/bin/`. The API reference is at http://127.0.0.1:8000/docs.
 

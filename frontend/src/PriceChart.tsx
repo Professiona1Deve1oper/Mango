@@ -5,6 +5,7 @@ import { CompareChart } from "./CompareChart";
 import { movingAverage } from "./smooth";
 import { Star } from "./Star";
 import { useWidth } from "./useWidth";
+import { now } from "./now";
 
 type Point = [at: number, value: number];
 
@@ -85,7 +86,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, symbols, .
 
   useEffect(() => {
     setPoints((old) => {
-      const at = Date.now();
+      const at = now();
       const last = old.at(-1);
       if (last && at - last[0] < spacing) return old;
       return [...old.filter(([then]) => at - then < length), [at, mid]];
@@ -94,7 +95,7 @@ function Chart({ instrument: i, mid, average, fills, watched, alerts, symbols, .
 
   const isRate = i.asset_class === "REPO" || i.asset_class === "YIELD";
   // The last one is the price now, as points can be minutes apart.
-  const points: Point[] = recorded.length ? [...recorded, [Math.max(Date.now(), recorded.at(-1)![0] + 1), mid]] : [];
+  const points: Point[] = recorded.length ? [...recorded, [Math.max(now(), recorded.at(-1)![0] + 1), mid]] : [];
   if (other) {
     return (
       <figure ref={figure}>

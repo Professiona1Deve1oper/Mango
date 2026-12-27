@@ -1,4 +1,5 @@
 import type { Instrument } from "./api";
+import { now } from "./now";
 
 const MINUS = "\u2212";
 const signed = (n: number, text: string) => (n < 0 ? MINUS + text : text);
@@ -43,7 +44,7 @@ export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB");
 /** The time, with the date in front if it was not today. */
 export function moment(iso: string): string {
   const at = new Date(iso);
-  if (at.toDateString() === new Date().toDateString()) return time(iso);
+  if (at.toDateString() === new Date(now()).toDateString()) return time(iso);
   return `${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time(iso)}`;
 }
 

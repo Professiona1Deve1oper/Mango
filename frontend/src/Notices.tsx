@@ -3,6 +3,7 @@ import { MEASURES } from "./Alerts";
 import type { Instrument, Order, Snapshot } from "./api";
 import { showOnDesktop } from "./desktop";
 import { money, price, quantity, sideLabel } from "./format";
+import { now } from "./now";
 
 const SHOWN_FOR = 8000;
 const MOST = 4;
@@ -70,12 +71,12 @@ export function Notices({ snapshot, instruments }: { snapshot: Snapshot; instrum
   const [notices, setNotices] = useState<Notice[]>([]);
   // Start from when this browser was last open, to catch up on alerts and events.
   const previous = useRef<Snapshot>(undefined);
-  previous.current ??= asOf(snapshot, localStorage.getItem(SEEN) ?? new Date().toISOString());
+  previous.current ??= asOf(snapshot, localStorage.getItem(SEEN) ?? new Date(now()).toISOString());
   const nextId = useRef(1);
 
   useEffect(() => {
     const before = previous.current!;
-    localStorage.setItem(SEEN, new Date().toISOString());
+    localStorage.setItem(SEEN, new Date(now()).toISOString());
     previous.current = snapshot;
     if (before === snapshot) return;
     const added = news(before, snapshot, instruments).map((text) => ({ id: nextId.current++, text }));

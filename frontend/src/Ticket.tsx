@@ -21,6 +21,7 @@ import { averagePrice, ladder } from "./ladder";
 import { NoteForm } from "./NoteForm";
 import { lossPerUnit, sizeFor } from "./sizing";
 import { useMargin } from "./useMargin";
+import { now } from "./now";
 
 const DEFAULT_QUANTITY: Record<AssetClass, string> = {
   EQUITY: "100",
@@ -42,7 +43,7 @@ interface Result {
 
 /** As a date and time field wants it. */
 function localNow() {
-  const at = new Date();
+  const at = new Date(now());
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
@@ -581,7 +582,7 @@ function Quotes({ rfq, instrument: i, disabled, onResult }: {
 }) {
   const { side, quantity } = rfq.request;
   const unit = i.asset_class === "REPO" ? "%" : "";
-  const secondsLeft = (until: string) => Math.max(Math.ceil((Date.parse(until) - Date.now()) / 1000), 0);
+  const secondsLeft = (until: string) => Math.max(Math.ceil((Date.parse(until) - now()) / 1000), 0);
 
   async function trade(dealer: string) {
     try {

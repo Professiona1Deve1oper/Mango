@@ -8,7 +8,7 @@ from ems.app import Simulation
 from ems.domain import AssetClass, SettlementKind
 from ems.store import Store
 
-UNTIL = datetime(2026, 12, 23, 11, 30, tzinfo=dates.NEW_YORK)
+UNTIL = example.IN_THE_BOOKS
 
 
 @pytest.fixture(scope="module")

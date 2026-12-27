@@ -16,6 +16,12 @@ def now() -> datetime:
     return _source()
 
 
+def starting_at(moment: datetime) -> Callable[[], datetime]:
+    """A clock that runs at the usual speed, from this moment."""
+    ahead = moment.astimezone(UTC) - _real()
+    return lambda: _real() + ahead
+
+
 @contextlib.contextmanager
 def told_by(source: Callable[[], datetime]) -> Iterator[None]:
     """Use another clock inside the block."""
