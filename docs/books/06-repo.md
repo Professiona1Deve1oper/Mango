@@ -89,7 +89,7 @@ three nights the difference is $1,158, for a minute's work.
 | **1M** | A month | You know the cost for the month |
 
 *"A month at a fixed rate"*: 10 million lent at 3.555% for 32 days made
-$31,600. Overnight looked better that day, at about 3.70%. But overnight can
+$31,600. Overnight had paid 3.695% a few days before. But overnight can
 change every day. Whoever lends for a month swaps a higher rate now for certainty.
 
 **Rolling every night** also earns interest on interest. 3.60% every night for 30 nights is
@@ -129,7 +129,7 @@ tiny.
 | | In Mango |
 |---|---|
 | Cash left at the broker earns | 3.0% |
-| Repo | 3.0% to 4.0% |
+| Repo | 3.1% to 4.0% |
 | Borrowing from the broker costs | 5.5% |
 
 The account's *Cash* is about −$27.6 million: it owes that to the broker at 5.5%, or

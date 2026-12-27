@@ -6,7 +6,7 @@ everything from books 1 to 8, on one account.
 
 ## What the account really holds
 
-There are 32 open positions. Nobody can keep that in their head. So you squeeze it into a few
+There are 33 open positions. Nobody can keep that in their head. So you squeeze it into a few
 numbers:
 
 | Number | Now | Says |
@@ -18,7 +18,7 @@ numbers:
 
 What is the real bet? Compare one bad day of each: stocks down 1% costs
 $9,347, yields up 10 bp costs $69,610. **This is a bond account with some stocks on
-top.** The list of 32 positions does not tell you that. The numbers do.
+top.** The list of 33 positions does not tell you that. The numbers do.
 
 ## Value at risk
 
@@ -41,8 +41,9 @@ Read it properly:
   shortfall**, and says more than VaR does.
 - It assumes tomorrow is a typical day. In a crisis it is not.
 
-**Check it.** From 21 October to 23 December, how many days lost more than $76,300? Look in
-*Performance* under *By day*. With 45 days, two would be normal.
+**Check it.** From 21 October to 23 December, how many days lost more than $76,300? In
+45 days you would expect two. *Performance* → *By day* shows exactly two: 3 November
+(−$139,203) and 16 December (−$89,360). And see how far beyond the number the first one went.
 
 ## Holding different things
 
@@ -50,9 +51,9 @@ Alone, the parts would lose this much on their 1 in 20 day:
 
 | Stocks | Options | Futures | Bonds | Repo | Yields | Forex | **Sum** | **Really** |
 |---|---|---|---|---|---|---|---|---|
-| 44,986 | 3,525 | 16,911 | 60,771 | 282 | 1,171 | 17,942 | 145,588 | **76,311** |
+| 44,964 | 3,564 | 16,902 | 60,777 | 282 | 1,171 | 17,942 | 145,602 | **76,324** |
 
-$69,277 just disappears, because not everything goes
+About $69,300 just disappears, because not everything goes
 wrong on the same day. This is **diversification**, sometimes called the only free lunch in
 finance.
 
@@ -68,15 +69,15 @@ VaR asks "what is a normal bad day?". A **stress test** asks "what if *this* hap
 
 | | The account | Why |
 |---|---|---|
-| Stocks −10% | −$71,800 | Stocks lose 204,500, but the short futures and the puts bring back 132,700 |
+| Stocks −10% | −$71,600 | Stocks lose 204,400, but the short futures and the puts bring back 132,800 |
 | Yields +1% | **−$681,000** | The bonds. This is the one to fear |
 | Oil −30% | +$40,200 | Short crude |
 | Dollar +10% | +$185,900 | Long dollars against yen and euros |
-| Crisis | +$726,500 | Yields fall in it, and bonds rise |
+| Crisis | +$726,900 | Yields fall in it, and bonds rise |
 
 Look at the last two lines together with the second. The account makes money in a crisis *if
 yields fall*, as they did in 2008. In 2022 stocks fell **and** yields rose. Try that: the saved
-*Bad week* has stocks −7% and yields +0.30%, and costs $257,874.
+*Bad week* has stocks −7% and yields +0.30%, and costs $257,733.
 
 > **A stress test is only as good as your imagination.** Ask what would hurt *this* account, not
 > what is in the news.
@@ -153,7 +154,7 @@ people stay far below it.
 - **Won per $1 lost: $3.11.** All gains divided by all losses. Above 1 you make money.
 - **Largest fall: −$209,433.** From the highest point to the lowest after it. Ask yourself
   honestly: would you have kept going?
-- **40 trades are few.** Toss a coin 40 times and 25 heads is nothing special. Two months of
+- **40 trades are few.** Toss a coin 40 times, and 22 heads (55%) is nothing special. Two months of
   gains prove very little, about this account or about anyone's.
 
 Write down *why* you make each trade, as this account does. After three months, read the notes
@@ -161,11 +162,12 @@ of the losing ones. It is the cheapest teacher there is.
 
 ## Try it in Mango
 
-1. Bring the risk of *Yields up 1%* below −$300,000 with **one** order. Which one?
+1. *Yields up 1%* costs $681,000. Cut that by more than half with **one** order. Which one? (The
+   button *Hedge DV01* shows another way, but by your limits it takes three orders.)
 2. *Stress tests*: build the worst week you can imagine and save it with a name.
-3. Set the daily loss limit to 1,000 under *Risk limits*, and buy something. What happens once
-   you are down 1,000? What can you still do?
-4. Set an alert on your own result: *Alerts*, today's P&L below −50,000.
+3. Under *Risk limits*, set the largest stock order to 10,000. Now buy 100 AAPL. What does Mango
+   say? Set it back.
+4. Set an alert on yourself: *Alerts*, *Today's result*, −50,000.
 5. *Close all…* and read the list before you confirm. In study mode, do it: how much did getting
    out cost?
 

@@ -143,8 +143,8 @@ whether the stock moves *more or less than the price assumes*, not only on direc
 <img src="../screens/options-4-by-stock.png" alt="Shares and options on each stock together" width="900">
 
 Read the first line. The account has 100 Apple shares and is short one 235 call. The shares
-move like 100, the sold call takes away 72, so together they **move like 28**. It makes $13.79
-from each day that passes, and loses $20.43 if volatility rises a point.
+move like 100, the sold call takes away 72, so together they **move like 28**. It makes $13.84
+from each day that passes, and loses $20.56 if volatility rises a point.
 
 ## Put and call are tied together
 

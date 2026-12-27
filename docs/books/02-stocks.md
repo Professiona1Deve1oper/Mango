@@ -168,7 +168,7 @@ below that.
 ## Margin and interest
 
 To open a stock position you need half its value, and a quarter of it to keep it. Buy $100,000
-with $50,000 of your own. If the shares fall to $V$, you have V − 50,000, and need V / 4:
+with $50,000 of your own. If the shares fall to a value V, you have V − 50,000, and need V / 4:
 
 V − 50,000 = V / 4, so V = $66,667. A fall of 33% brings the
 margin call. And the borrowed half costs 5.5% a year: $2,750.

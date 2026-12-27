@@ -74,7 +74,7 @@ and went on: 147.91 now.
 
 2,000,000 × (147.9145 − 151.748) / 147.9145 = **−$51,834**
 
-More than everything else in forex together. What was different?
+That is the whole loss in forex, and a little more. What was different?
 
 | | Sterling | Dollar/yen |
 |---|---|---|

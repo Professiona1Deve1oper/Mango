@@ -56,6 +56,14 @@ simulated money.
   save as PDF, a search through all orders and fills, with
   a button to repeat an order, and CSV downloads.
 
+## Learn from it
+
+[**The Mango books**](docs/books/README.md) teach the finance behind each product, how this
+program works, and Rust, all with real numbers from one account. Eleven books, from zero, also
+as PDFs. There are [UML diagrams](docs/uml/README.md) of the program and of 22 trades,
+[screenshots](docs/screens/README.md) of every product, and the same sums
+[in Rust](rust/README.md).
+
 ## Run it
 
 Needs Python 3.12+ and Node 22+.
@@ -80,7 +88,7 @@ account, and you can delete `data/example.db` to get a new one:
 cd backend && .venv/bin/python -m ems --example
 ```
 
-To follow the books in `docs/`, use `--study` instead. It opens the account the books are
+To follow [the books](docs/books/README.md), use `--study` instead. It opens the account the books are
 about, at 11:30 on 23 December 2026, with every number as printed. It starts again from there
 each time, so you can try anything.
 
