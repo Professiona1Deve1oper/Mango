@@ -1,0 +1,8 @@
+[package]
+name = "mango"
+version = "0.1.0"
+edition = "2024"
+description = "The sums behind each instrument in Mango, in Rust, to learn from"
+
+[dependencies]
+# None, on purpose: everything here is in the standard library or in this folder.
