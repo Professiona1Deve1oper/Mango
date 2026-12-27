@@ -1,0 +1,33 @@
+@startuml
+!include style.iuml
+title The life of an order
+state "PENDING_NEW\nreceived, being checked" as PN
+state "WORKING\nat the venue, waiting" as W
+state "PARTIALLY_FILLED\nsome of it traded" as PF
+state "PENDING_CANCEL\ncancel asked for" as PC
+state "FILLED" as F #e3f5e8
+state "CANCELED" as C #f1f1f1
+state "REJECTED" as R #fde8e3
+[*] --> PN : you send it
+PN --> R : a check fails
+PN --> W : venue accepts
+W --> F : all of it trades
+W --> PF : part of it trades
+PF --> PF : a bit more trades
+PF --> F : the rest trades
+W --> PC : you cancel
+PF --> PC : you cancel the rest
+PC --> C : venue confirms
+PC --> F : it filled first
+PC --> W : venue refuses
+W --> C : day ended, or no more to fill
+PF --> C : rest of a market order
+F --> [*]
+C --> [*]
+R --> [*]
+note right of PC
+  A cancel is only a request.
+  The order can still fill
+  until the venue answers.
+end note
+@enduml

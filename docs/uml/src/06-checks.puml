@@ -1,0 +1,28 @@
+@startuml
+!include style.iuml
+!pragma useVerticalIf on
+title What is checked before an order leaves
+start
+if (Is trading stopped?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+elseif (Unknown or expired instrument?\nNot a whole lot? Price not on a tick?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+elseif (Daily loss limit reached,\nand this order opens something?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+elseif (No price, or older than 10 seconds?\nLimit price far through the market?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+elseif (Order or position over its limit?\nTotal exposure or DV01 over?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+elseif (Needs more margin than is available?) then (yes)
+  :Rejected, with the reason; <<#fde8e3>>
+  detach
+else (no)
+endif
+:Saved, then sent to the venue; <<#e3f5e8>>
+stop
+@enduml

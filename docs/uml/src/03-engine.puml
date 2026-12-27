@@ -1,0 +1,71 @@
+@startuml
+!include style.iuml
+title The engine and what it works with
+class Simulation {
+  tick()
+  snapshot()
+  check_loss()
+  start_over()
+}
+class Engine {
+  submit(request)
+  submit_together(requests)
+  cancel(), amend()
+  on_quotes(), on_report()
+  roll(listed)
+  funds(), account()
+  stress(), value_at_risk(), what_if()
+}
+interface Venue {
+  name
+  fills_at_once
+  submit(order)
+  cancel(order)
+  amend(order)
+  restore(order)
+}
+class SimulatedVenue
+class DealerVenue
+class AlpacaVenue
+class SimulatedMarket {
+  tick(instruments)
+  save(), restore()
+}
+class AlgoManager {
+  start(), enter(), cancel()
+  tick()
+}
+class RfqDesk {
+  ask(), accept(), cancel()
+}
+class AlertBook {
+  add(), remove(), tick()
+}
+class Store {
+  write(), ledger()
+  back_up()
+}
+class RiskLimits
+class Position
+class Order
+Simulation *-- Engine
+Simulation *-- SimulatedMarket
+Simulation *-- AlgoManager
+Simulation *-- RfqDesk
+Simulation *-- AlertBook
+Engine --> "one per product" Venue
+Venue <|.. SimulatedVenue
+Venue <|.. DealerVenue
+Venue <|.. AlpacaVenue
+Engine --> Store
+Engine --> RiskLimits
+Engine *-- "*" Position
+Engine *-- "*" Order
+AlgoManager --> Engine
+RfqDesk --> Engine
+RfqDesk --> DealerVenue
+note right of Venue
+  To connect another broker, write
+  one class with these four methods.
+end note
+@enduml

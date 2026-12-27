@@ -1,0 +1,26 @@
+@startuml
+!include style.iuml
+title Orders to Alpaca, if you ever add keys
+participant Engine
+participant AlpacaVenue as AV
+participant "Alpaca paper API" as API
+Engine -> AV : submit(order)
+AV --> Engine : returns at once
+AV -> API : POST order, with our own order id
+alt it answers
+  API --> AV : accepted
+  AV --> Engine : ACCEPTED
+else no answer
+  AV -> API : do you have an order with this id?
+  API --> AV : yes, or no
+  note right of AV
+    Never sent blindly again, as the
+    first one may have arrived.
+  end note
+end
+loop while it is open
+  AV -> API : how is it doing?
+  API --> AV : filled so far, average price
+  AV --> Engine : FILL for what is new
+end
+@enduml

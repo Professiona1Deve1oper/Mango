@@ -1,0 +1,51 @@
+@startuml
+!include style.iuml
+title What is in the database file
+entity instruments {
+  * symbol
+  --
+  body : all its details
+}
+entity orders {
+  * id
+  --
+  request : what you asked for
+  body : how it stands
+}
+entity ledger {
+  * seq : 1, 2, 3...
+  --
+  kind : Fill, Settlement,\nTransfer, CashInterest
+  body
+}
+entity algos {
+  * id
+  --
+  body : request and status
+}
+entity days {
+  * date
+  --
+  body : account at the end of it
+}
+entity prices {
+  * symbol
+  * at : milliseconds
+  --
+  mid
+}
+entity settings {
+  * name
+  --
+  body : limits, watchlist, alerts,\nbaskets, scenarios, market
+}
+instruments ||..o{ orders : named in
+instruments ||..o{ ledger : named in
+orders ||..o{ ledger : filled by
+algos ||..o{ orders : sent
+instruments ||..o{ prices : charted
+settings -[hidden]- days
+note bottom of ledger
+  Only ever added to, never changed.
+end note
+@enduml

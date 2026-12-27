@@ -1,0 +1,88 @@
+@startuml
+!include style.iuml
+title The main things Mango keeps, and how they relate
+class Instrument {
+  symbol, name
+  asset_class
+  tick : smallest price step
+  lot : smallest quantity
+  multiplier : USD per 1.00 of price
+  expiry, strike, right, underlying
+  coupon, maturity
+  start_date, end_date, haircut_pct
+  fixed_dv01
+}
+enum AssetClass {
+  EQUITY
+  OPTION
+  FUTURE
+  BOND
+  REPO
+  YIELD
+  FX
+}
+class Quote {
+  bid, ask
+  bid_size, ask_size
+  ts
+  mid()
+}
+class OrderRequest {
+  client_order_id
+  side, type, quantity
+  limit_price / limit_yield / stop_price
+  time_in_force
+  exit
+}
+class Order {
+  id, status, venue
+  filled_quantity
+  average_price
+  arrival_price, cost_usd
+  note, reason
+}
+class OrderEvent {
+  ts, status, text
+}
+class Fill {
+  quantity, price, commission
+  settle_date
+  yield_pct, accrued_interest
+  repo_interest
+}
+class Settlement {
+  kind : COUPON, EXPIRY, EXERCISE...
+  quantity, price, interest
+  text
+}
+class Position {
+  quantity : below 0 when short
+  average_price
+  realized, commission, interest
+  apply(fill)
+  settle(settlement)
+  unrealized(mark)
+}
+class Transfer {
+  amount
+}
+class CashInterest {
+  amount, nights, balance
+}
+Instrument --> AssetClass
+Quote "1" --> "1" Instrument : price of
+OrderRequest "1" -- "1" Order : becomes
+Order "*" --> "1" Instrument : trades
+Order "1" *-- "*" OrderEvent : history
+Order "1" *-- "*" Fill : filled by
+Fill "*" --> "1" Position : changes
+Settlement "*" --> "1" Position : changes
+Position "1" --> "1" Instrument : holds
+Position -[hidden]- Transfer
+Transfer -[hidden]- CashInterest
+note bottom of Fill
+  Fills, settlements, transfers and cash interest
+  are the four kinds of entry in the ledger.
+  Everything else is worked out from them.
+end note
+@enduml

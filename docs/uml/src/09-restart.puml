@@ -1,0 +1,27 @@
+@startuml
+!include style.iuml
+title How Mango remembers after a restart
+participant "python -m ems" as Main
+participant Simulation
+participant Store
+participant Engine
+participant Position
+participant Venue
+Main -> Simulation : start
+Simulation -> Store : last market prices
+Simulation -> Engine : make
+Engine -> Store : instruments, orders, ledger
+loop every ledger entry, oldest first
+  Engine -> Position : apply(fill) or settle(settlement)
+end
+note right of Engine
+  Positions and cash are never saved as numbers.
+  They are worked out again from every trade, so
+  they cannot disagree with the history.
+end note
+Simulation -> Engine : resume()
+Engine -> Venue : restore(each open order)
+Simulation -> Store : back up, once a day
+Simulation -> Engine : roll(), in case days have passed
+Simulation --> Main : ready at 127.0.0.1:8000
+@enduml

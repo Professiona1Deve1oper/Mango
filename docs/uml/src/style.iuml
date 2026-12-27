@@ -1,0 +1,54 @@
+skinparam dpi 150
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 13
+skinparam backgroundColor white
+skinparam roundCorner 8
+skinparam ArrowColor #44506b
+skinparam ArrowFontColor #44506b
+skinparam ArrowFontSize 12
+skinparam TitleFontSize 18
+skinparam TitleFontStyle bold
+skinparam NoteBackgroundColor #fff6dc
+skinparam NoteBorderColor #e0b64a
+skinparam NoteFontSize 12
+skinparam class {
+  BackgroundColor #eef4ff
+  BorderColor #4c78c8
+  HeaderBackgroundColor #dbe7ff
+  AttributeFontSize 12
+}
+skinparam object {
+  BackgroundColor #eef4ff
+  BorderColor #4c78c8
+  AttributeFontSize 12
+}
+skinparam component {
+  BackgroundColor #eef4ff
+  BorderColor #4c78c8
+}
+skinparam database {
+  BackgroundColor #fdeee6
+  BorderColor #c96a38
+}
+skinparam state {
+  BackgroundColor #eef4ff
+  BorderColor #4c78c8
+}
+skinparam activity {
+  BackgroundColor #eef4ff
+  BorderColor #4c78c8
+  DiamondBackgroundColor #fff6dc
+  DiamondBorderColor #e0b64a
+}
+skinparam sequence {
+  ParticipantBackgroundColor #dbe7ff
+  ParticipantBorderColor #4c78c8
+  LifeLineBorderColor #9aa7c2
+  ActorBorderColor #4c78c8
+  ActorBackgroundColor #dbe7ff
+}
+skinparam packageStyle rectangle
+skinparam packageBorderColor #9aa7c2
+hide circle
+hide empty members

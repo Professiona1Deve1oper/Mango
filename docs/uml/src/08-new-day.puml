@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+title What happens when a new trading day starts
+start
+:Copy the database to data/backups;
+:List today's instruments
+(new options, new repo dates);
+:Cancel orders for things that have expired,
+and orders that were only for the day;
+while (Another position?) is (yes)
+  switch (What fell due?)
+  case (Stock held short)
+    :Charge the borrowing fee;
+  case (Option)
+    :Exercise it, get assigned,
+    or let it expire worthless;
+  case (Future)
+    :Settle in cash at the last price;
+  case (Bond)
+    :Pay the coupon,
+    or repay it at maturity;
+  case (Repo)
+    :Cash goes back, with interest;
+  endswitch
+endwhile (no)
+:Pay or charge interest on cash;
+:Reset the daily loss limit;
+:Save all of it in one step;
+stop
+@enduml

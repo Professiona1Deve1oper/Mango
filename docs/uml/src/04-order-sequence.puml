@@ -1,0 +1,39 @@
+@startuml
+!include style.iuml
+title From your click to a fill (a market order)
+actor You
+participant Screen
+participant "app.py" as App
+participant Engine
+participant "Risk and margin" as Risk
+participant Store
+participant Venue
+participant Position
+You -> Screen : Buy 1,000 AAPL
+Screen -> App : POST /api/orders
+note right of Screen
+  with an id made on the screen, so sending
+  it twice cannot buy twice
+end note
+App -> Engine : submit(request)
+Engine -> Engine : put on record, PENDING_NEW
+Engine -> Risk : check(order)
+alt a check fails
+  Risk --> Engine : the reason
+  Engine -> Store : save as REJECTED
+  Engine --> Screen : "Order value ... is over the ... limit"
+else all pass
+  Risk --> Engine : nothing
+  Engine -> Store : save, before it leaves
+  Engine -> Venue : submit(order)
+  Venue --> Engine : ACCEPTED
+  Engine -> Engine : WORKING
+  Venue --> Engine : FILL 1,000 at the ask
+  Engine -> Position : apply(fill)
+  Engine -> Engine : FILLED, average price, cost
+  Engine -> Store : save the fill and order together
+  Engine --> Screen : the order
+end
+App -> Screen : next snapshot: position, cash, P&L
+Screen -> You : new row under Positions
+@enduml

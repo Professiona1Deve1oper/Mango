@@ -1,0 +1,41 @@
+@startuml
+!include style.iuml
+title The parts of Mango
+actor You
+node "Your browser" {
+  [Screen\nReact, TypeScript] as UI
+}
+node "Mango server, Python (only on your computer)" {
+  [app.py\nweb address for every action] as APP
+  [Simulation\nruns twice a second] as SIM
+  [Engine\norders, positions, cash] as ENG
+  [Risk checks\nrisk.py, margin.py] as RISK
+  [AlgoManager\nTWAP, iceberg, exits, waiting] as ALGO
+  [RfqDesk\nasks dealers for quotes] as RFQ
+  [AlertBook] as ALERT
+  [Pricing\npricing.py, analytics.py] as PRICE
+  [SimulatedMarket\nmakes the prices] as MKT
+  [SimulatedVenue\nfills the orders] as VEN
+  [Store] as STORE
+}
+database "data/mango.db\nSQLite file" as DB
+cloud "Alpaca paper account\n(only if you set keys)" as ALP
+You --> UI
+UI --> APP : actions, over HTTP
+APP --> UI : everything on screen,\ntwice a second, over a WebSocket
+APP --> SIM
+SIM --> MKT : 1. new prices
+SIM --> ENG : 2. pass them on
+SIM --> ALGO : 3. let them act
+SIM --> ALERT : 4. check
+SIM --> RFQ : 5. collect quotes
+ALGO --> ENG : orders
+RFQ --> ENG : orders
+ENG --> RISK : may this order go?
+ENG --> PRICE : yield, DV01, delta
+ENG --> VEN : order
+VEN --> ENG : fills
+ENG --> STORE : every change
+STORE --> DB
+ENG ..> ALP : orders for stocks and options
+@enduml

@@ -1,0 +1,25 @@
+@startuml
+!include style.iuml
+title Asking dealers for a price (RFQ)
+actor You
+participant Screen
+participant RfqDesk
+participant "Five dealers" as D
+participant Engine
+You -> Screen : Buy 10 million UST 5Y,\n"Ask dealers"
+Screen -> RfqDesk : ask(symbol, side, quantity)
+RfqDesk -> Engine : would this order be allowed?
+Engine --> RfqDesk : yes
+RfqDesk -> D : how much for 10 million?
+D --> RfqDesk : 99.250 from one, a little more\nfrom the others, within 3 seconds
+RfqDesk --> Screen : quotes, best first,\neach good for 10 seconds
+You -> Screen : take the best one
+Screen -> RfqDesk : accept(dealer)
+RfqDesk -> Engine : submit, at the dealer's price
+Engine -> Engine : checks again
+Engine --> Screen : FILLED at 99.250
+note over You, Engine
+  The screen's price is only good for a limited size. A dealer
+  prices the whole amount at once, and takes the risk on.
+end note
+@enduml
