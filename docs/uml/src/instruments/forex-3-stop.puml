@@ -1,0 +1,50 @@
+@startuml
+!include ../style.iuml
+title Pounds: a stop that did its job
+object "GBP/USD : Instrument" as i0 #fff6dc {
+  name = British pound
+  tick = 0.00001
+  lot = 1,000 GBP
+  multiplier = 1
+}
+object "O000037 : Order" as O000037 {
+  side = BUY
+  type = MARKET
+  quantity = 400,000
+  sent = 30 Oct, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000037 {
+  quantity = 400,000
+  average price = 1.26342
+  commission = 0
+  settles = 2026-11-03
+}
+O000037 -right-> fO000037 : filled by
+i0 --> O000037 : trades
+object "O000058 : Order" as O000058 {
+  side = SELL
+  type = MARKET
+  quantity = 400,000
+  sent = 09 Nov, 14:55
+  status = FILLED
+  sent by = A0002
+}
+object "1 fill : Fill" as fO000058 {
+  quantity = 400,000
+  average price = 1.2553
+  commission = 0
+  settles = 2026-11-12
+}
+O000058 -right-> fO000058 : filled by
+O000037 --> O000058 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -3,248
+}
+O000058 --> p0
+note bottom of p0
+The stop sold when the price fell 0.6%.
+The loss was decided before the trade.
+end note
+@enduml

@@ -1,0 +1,45 @@
+@startuml
+!include ../style.iuml
+title Lending to get one certain bond
+object "REPO 10Y O/N 03Nov26 : Instrument" as i0 #fff6dc {
+  name = Overnight repo, UST 10Y only
+  tick = 0.005
+  lot = 1,000,000 USD cash
+  multiplier = 0.00002778
+  start_date = 2026-11-03
+  end_date = 2026-11-04
+  haircut = 2%
+}
+object "O000045 : Order" as O000045 {
+  side = SELL
+  type = MARKET
+  quantity = 5,000,000
+  sent = 03 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000045 {
+  quantity = 5,000,000
+  average price = 3.48
+  commission = 0
+  settles = 2026-11-03
+  interest = 483.33
+}
+O000045 -right-> fO000045 : filled by
+i0 --> O000045 : trades
+object "REPO_END : Settlement" as s00 #e3f5e8 {
+  date = 2026-11-04
+  text = Cash returned
+  interest = 483.33
+}
+O000045 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 0
+  interest = 483.33
+}
+s00 --> p0
+note bottom of p0
+3.48%, when any bond would have paid more.
+The difference is the price of borrowing it.
+end note
+@enduml

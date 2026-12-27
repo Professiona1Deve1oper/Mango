@@ -1,0 +1,18 @@
+@startuml
+!include ../style.iuml
+title The life of a stock position
+state "Long\nyou own shares" as L
+state "No shares" as N
+state "Short\nyou owe shares" as S
+[*] -right-> N
+N -up-> L : buy
+L -down-> N : sell all
+N -down-> S : sell shares you do not have
+S -up-> N : buy back all
+L : Buy more: the average price moves.
+L : Sell some: the gain becomes real.
+L : The most you can lose is what you paid.
+S : A borrowing fee every night.
+S : There is no limit to the loss, as a
+S : price can rise without end.
+@enduml

@@ -1,0 +1,25 @@
+@startuml
+!include ../style.iuml
+title The life of an option
+state "Listed\n5 strikes, 2 expiry dates" as A
+state "Bought\nyou have a right" as B
+state "Sold\nyou have a duty" as D
+state "Expiry day" as E
+state "Exercised\nshares change hands" as X #e3f5e8
+state "Assigned\nshares change hands" as G #fde8e3
+state "Worthless" as W #f1f1f1
+[*] --> A : 14 days or more before expiry
+A --> B : pay the premium
+A --> D : receive the premium,\nput up margin
+B --> A : sell it before expiry
+D --> A : buy it back
+B --> E
+D --> E
+E --> X : you bought it, and the\nstock is past the strike
+E --> G : you sold it, and the\nstock is past the strike
+E --> W : the stock is not past the strike
+note right of B
+  The most you can lose
+  is the premium.
+end note
+@enduml

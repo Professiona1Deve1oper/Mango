@@ -1,0 +1,42 @@
+@startuml
+!include ../style.iuml
+title Buying a 10-year Treasury
+object "UST 10Y Aug36 : Instrument" as i0 #fff6dc {
+  name = 10-year Treasury, 4% Aug 2036
+  tick = 0.015625
+  lot = 1,000 USD face
+  multiplier = 0.01
+  coupon = 4%
+  maturity = 2036-08-15
+}
+object "O000005 : Order" as O000005 {
+  side = BUY
+  type = MARKET
+  quantity = 5,000,000
+  sent = 21 Oct, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000005 {
+  quantity = 5,000,000
+  average price = 99.625
+  commission = 0
+  settles = 2026-10-22
+  yield = 4.046%
+  accrued interest = 36,956.52
+}
+O000005 -right-> fO000005 : filled by
+i0 --> O000005 : trades
+object "still open : Position" as p0 #fdeee6 {
+  quantity = 5,000,000
+  average_price = 99.625
+  price now = 100.164062
+  paper gain = 26,953.12
+  realized = 0
+  interest = 34,239.13
+}
+O000005 --> p0
+note bottom of p0
+You pay the price and the interest since
+the last coupon: 100.36 per 100 in all.
+end note
+@enduml

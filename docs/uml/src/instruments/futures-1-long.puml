@@ -1,0 +1,51 @@
+@startuml
+!include ../style.iuml
+title S&P 500 futures: in and out
+object "ESZ6 : Instrument" as i0 #fff6dc {
+  name = E-mini S&P 500
+  tick = 0.25
+  lot = 1 contract
+  multiplier = 50
+  expiry = 2026-12-18
+}
+object "O000004 : Order" as O000004 {
+  side = BUY
+  type = MARKET
+  quantity = 3
+  sent = 21 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000004 {
+  quantity = 3
+  average price = 6,021
+  commission = 6.75
+  settles = 2026-10-22
+}
+O000004 -right-> fO000004 : filled by
+i0 --> O000004 : trades
+object "O000038 : Order" as O000038 {
+  side = SELL
+  type = MARKET
+  quantity = 3
+  sent = 30 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000038 {
+  quantity = 3
+  average price = 6,100.75
+  commission = 6.75
+  settles = 2026-11-02
+}
+O000038 -right-> fO000038 : filled by
+O000004 --> O000038 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 11,962.5
+  fees = 13.5
+}
+O000038 --> p0
+note bottom of p0
+79.75 points x 50 USD x 3 contracts,
+less fees.
+end note
+@enduml

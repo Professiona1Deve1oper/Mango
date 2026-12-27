@@ -1,0 +1,58 @@
+@startuml
+!include ../style.iuml
+title A large trade through dealers
+object "UST 5Y Aug31 : Instrument" as i0 #fff6dc {
+  name = 5-year Treasury, 3.625% Aug 2031
+  tick = 0.00390625
+  lot = 1,000 USD face
+  multiplier = 0.01
+  coupon = 3.625%
+  maturity = 2031-08-15
+}
+object "O000015 : Order" as O000015 {
+  side = BUY
+  type = LIMIT
+  quantity = 10,000,000
+  limit_price = 99.25
+  sent = 26 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000015 {
+  quantity = 10,000,000
+  average price = 99.25
+  commission = 0
+  settles = 2026-10-27
+  yield = 3.796%
+  accrued interest = 71,908.97
+}
+O000015 -right-> fO000015 : filled by
+i0 --> O000015 : trades
+object "O000078 : Order" as O000078 {
+  side = SELL
+  type = LIMIT
+  quantity = 10,000,000
+  limit_price = 100.203125
+  sent = 24 Nov, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000078 {
+  quantity = 10,000,000
+  average price = 100.203125
+  commission = 0
+  settles = 2026-11-25
+  yield = 3.577%
+  accrued interest = 100,475.54
+}
+O000078 -right-> fO000078 : filled by
+O000015 --> O000078 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 95,312.5
+  interest = 28,566.57
+}
+O000078 --> p0
+note bottom of p0
+The yield fell from 3.80% to 3.58%,
+so the price rose.
+end note
+@enduml

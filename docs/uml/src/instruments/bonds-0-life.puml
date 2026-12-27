@@ -1,0 +1,22 @@
+@startuml
+!include ../style.iuml
+title The life of a bond you buy
+state "Trade day\nprice agreed" as T
+state "Settled, one day later\nyou pay price and accrued interest" as S
+state "Held" as H
+state "Coupon\nhalf the yearly rate" as C #e3f5e8
+state "Repaid\n100 for each 100 of face" as R #e3f5e8
+[*] --> T : at a price, at a yield,\nor from a dealer
+T --> S
+S --> H
+H --> H : price moves against\nthe yield, every day
+H --> C : every six months
+C --> H
+H --> R : on the maturity date
+H --> [*] : sell it, with the interest\nearned so far
+R --> [*]
+note right of H
+  Yields up, price down.
+  DV01 says by how much.
+end note
+@enduml

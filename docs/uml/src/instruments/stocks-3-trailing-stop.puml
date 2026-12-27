@@ -1,0 +1,83 @@
+@startuml
+!include ../style.iuml
+title Nvidia: a stop that follows the price up
+object "NVDA : Instrument" as i0 #fff6dc {
+  name = Nvidia
+  tick = 0.01
+  lot = 1 share
+  multiplier = 1
+}
+object "O000047 : Order" as O000047 {
+  side = BUY
+  type = MARKET
+  quantity = 1,500
+  sent = 04 Nov, 10:35
+  status = FILLED
+}
+object "6 fills : Fill" as fO000047 {
+  quantity = 1,500
+  average price = 151.338087
+  commission = 7.5
+  settles = 2026-11-05
+}
+O000047 -right-> fO000047 : filled by
+i0 --> O000047 : trades
+object "O000072 : Order" as O000072 {
+  side = SELL
+  type = MARKET
+  quantity = 1,500
+  sent = 20 Nov, 14:55
+  status = CANCELED
+  sent by = A0003
+}
+object "1 fill : Fill" as fO000072 {
+  quantity = 580
+  average price = 158.3
+  commission = 2.9
+  settles = 2026-11-23
+}
+O000072 -right-> fO000072 : filled by
+O000047 --> O000072 : later
+object "O000074 : Order" as O000074 {
+  side = SELL
+  type = MARKET
+  quantity = 920
+  sent = 20 Nov, 16:00
+  status = CANCELED
+  sent by = A0003
+}
+object "1 fill : Fill" as fO000074 {
+  quantity = 397
+  average price = 158.23
+  commission = 1.98
+  settles = 2026-11-23
+}
+O000074 -right-> fO000074 : filled by
+O000072 --> O000074 : later
+object "O000075 : Order" as O000075 {
+  side = SELL
+  type = MARKET
+  quantity = 523
+  sent = 23 Nov, 09:30
+  status = FILLED
+  sent by = A0003
+}
+object "1 fill : Fill" as fO000075 {
+  quantity = 523
+  average price = 157.8
+  commission = 2.62
+  settles = 2026-11-24
+}
+O000075 -right-> fO000075 : filled by
+O000074 --> O000075 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 10,153.58
+  fees = 15
+}
+O000075 --> p0
+note bottom of p0
+The stop sold in three parts, as only so
+many shares were wanted at each price.
+end note
+@enduml

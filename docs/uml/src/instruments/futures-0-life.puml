@@ -1,0 +1,20 @@
+@startuml
+!include ../style.iuml
+title The life of a futures position
+state "No position" as N
+state "Open\nlong or short" as O
+state "Every evening" as V
+state "Expiry" as E #e3f5e8
+[*] --> N
+N --> O : trade. No price is paid,\nonly margin is set aside
+O --> V
+V --> O : the day's gain or loss\nis moved in cash
+O --> N : trade the other way
+O --> E : hold to the last day
+E --> [*] : settled in cash\nat the last price
+O --> O : roll: close this one,\nopen the next
+note right of V
+  If losses eat the margin,
+  you have a margin call.
+end note
+@enduml

@@ -1,0 +1,19 @@
+@startuml
+!include ../style.iuml
+title The life of a repo
+state "Agreed\nrate, amount, dates" as A
+state "Start date\ncash one way, bonds the other" as S
+state "Running\ninterest adds up each night" as R
+state "End date\ncash back with interest, bonds back" as E #e3f5e8
+[*] --> A : buy to borrow cash,\nsell to lend it
+A --> S
+S --> R
+R --> R : nights, weekends too
+R --> E : 1 night, 1 week or 1 month later
+E --> [*]
+E --> A : roll: agree a new one,\nat the new rate
+note right of S
+  The bonds are worth 2% more
+  than the cash: the haircut.
+end note
+@enduml

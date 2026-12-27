@@ -1,0 +1,42 @@
+@startuml
+!include ../style.iuml
+title A covered call that was exercised
+object "AAPL 261120 235C : Instrument" as i0 #fff6dc {
+  name = AAPL 235 call, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 235
+  expiry = 2026-11-20
+}
+object "O000003 : Order" as O000003 {
+  side = SELL
+  type = MARKET
+  quantity = 5
+  sent = 21 Oct, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000003 {
+  quantity = 5
+  average price = 5.19
+  commission = 3.25
+  settles = 2026-10-22
+}
+O000003 -right-> fO000003 : filled by
+i0 --> O000003 : trades
+object "ASSIGNMENT : Settlement" as s00 #e3f5e8 {
+  date = 2026-11-23
+  text = 500 AAPL sold at 235
+}
+O000003 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 2,595
+  fees = 3.25
+}
+s00 --> p0
+note bottom of p0
+Paid 5.19 a share to promise a sale at 235.
+The stock ended higher, so 500 were sold at 235.
+end note
+@enduml

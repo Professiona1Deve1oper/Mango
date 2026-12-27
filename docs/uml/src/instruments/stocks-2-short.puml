@@ -1,0 +1,50 @@
+@startuml
+!include ../style.iuml
+title Tesla: selling first, buying back later
+object "TSLA : Instrument" as i0 #fff6dc {
+  name = Tesla
+  tick = 0.01
+  lot = 1 share
+  multiplier = 1
+}
+object "O000012 : Order" as O000012 {
+  side = SELL
+  type = MARKET
+  quantity = 500
+  sent = 23 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000012 {
+  quantity = 500
+  average price = 372.28
+  commission = 2.5
+  settles = 2026-10-26
+}
+O000012 -right-> fO000012 : filled by
+i0 --> O000012 : trades
+object "O000046 : Order" as O000046 {
+  side = BUY
+  type = MARKET
+  quantity = 500
+  sent = 03 Nov, 16:00
+  status = FILLED
+}
+object "2 fills : Fill" as fO000046 {
+  quantity = 500
+  average price = 390.00764
+  commission = 2.5
+  settles = 2026-11-04
+}
+O000046 -right-> fO000046 : filled by
+O000012 --> O000046 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -8,863.82
+  fees = 5
+}
+O000046 --> p0
+note bottom of p0
+Bought back higher than it was sold,
+so this short lost money.
+end note
+@enduml

@@ -1,0 +1,51 @@
+@startuml
+!include ../style.iuml
+title Yields up
+object "10YV6 : Instrument" as i0 #fff6dc {
+  name = Micro 10-year yield
+  tick = 0.001
+  lot = 1 contract
+  multiplier = 1,000
+  expiry = 2026-10-30
+}
+object "O000007 : Order" as O000007 {
+  side = BUY
+  type = MARKET
+  quantity = 20
+  sent = 22 Oct, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000007 {
+  quantity = 20
+  average price = 4.106
+  commission = 10
+  settles = 2026-10-23
+}
+O000007 -right-> fO000007 : filled by
+i0 --> O000007 : trades
+object "O000035 : Order" as O000035 {
+  side = SELL
+  type = MARKET
+  quantity = 20
+  sent = 29 Oct, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000035 {
+  quantity = 20
+  average price = 4.12
+  commission = 10
+  settles = 2026-10-30
+}
+O000035 -right-> fO000035 : filled by
+O000007 --> O000035 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 280
+  fees = 20
+}
+O000035 --> p0
+note bottom of p0
+From 4.106% to 4.120% is 1.4 basis points.
+x 10 USD x 20 contracts, less fees.
+end note
+@enduml

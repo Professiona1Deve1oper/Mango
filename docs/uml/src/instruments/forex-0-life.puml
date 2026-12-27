@@ -1,0 +1,19 @@
+@startuml
+!include ../style.iuml
+title The life of a currency position
+state "No position" as N
+state "Long EUR/USD\neuros held, dollars owed" as L
+state "Short EUR/USD\neuros owed, dollars held" as S
+state "Result in the second currency" as R
+[*] --> N
+N --> L : buy
+N --> S : sell
+L --> R : sell
+S --> R : buy
+R --> N : turned into dollars,\nif it was not in dollars
+note right of L
+  Two days after a trade the
+  currencies change hands. Mango
+  shows the date for each fill.
+end note
+@enduml

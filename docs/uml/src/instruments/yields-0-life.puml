@@ -1,0 +1,24 @@
+@startuml
+!include ../style.iuml
+title The life of a yield futures position
+state "No position" as N
+state "Long\ngains when yields rise" as L
+state "Short\ngains when yields fall" as S
+state "Last day of the month\nsettled in cash at the yield" as E #e3f5e8
+[*] --> N
+N --> L : buy
+N --> S : sell
+L --> N : sell
+S --> N : buy
+L --> E : hold
+S --> E : hold
+E --> [*]
+note right of L
+  Each basis point (0.01%)
+  is worth 10 USD a contract.
+end note
+note left of S
+  The other way round from a bond:
+  a bond gains when yields fall.
+end note
+@enduml

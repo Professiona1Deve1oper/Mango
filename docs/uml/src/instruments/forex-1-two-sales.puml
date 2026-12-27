@@ -1,0 +1,64 @@
+@startuml
+!include ../style.iuml
+title Euros: in once, out twice
+object "EUR/USD : Instrument" as i0 #fff6dc {
+  name = Euro
+  tick = 0.00001
+  lot = 1,000 EUR
+  multiplier = 1
+}
+object "O000002 : Order" as O000002 {
+  side = BUY
+  type = MARKET
+  quantity = 500,000
+  sent = 21 Oct, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000002 {
+  quantity = 500,000
+  average price = 1.08144
+  commission = 0
+  settles = 2026-10-23
+}
+O000002 -right-> fO000002 : filled by
+i0 --> O000002 : trades
+object "O000017 : Order" as O000017 {
+  side = SELL
+  type = MARKET
+  quantity = 300,000
+  sent = 27 Oct, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000017 {
+  quantity = 300,000
+  average price = 1.07722
+  commission = 0
+  settles = 2026-10-29
+}
+O000017 -right-> fO000017 : filled by
+O000002 --> O000017 : later
+object "O000066 : Order" as O000066 {
+  side = SELL
+  type = MARKET
+  quantity = 200,000
+  sent = 13 Nov, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000066 {
+  quantity = 200,000
+  average price = 1.07994
+  commission = 0
+  settles = 2026-11-17
+}
+O000066 -right-> fO000066 : filled by
+O000017 --> O000066 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -1,566
+}
+O000066 --> p0
+note bottom of p0
+Both sales were below 1.08144.
+An average price makes the sum easy.
+end note
+@enduml

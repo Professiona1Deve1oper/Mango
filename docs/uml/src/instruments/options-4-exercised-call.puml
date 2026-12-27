@@ -1,0 +1,42 @@
+@startuml
+!include ../style.iuml
+title A call that turned into shares
+object "QQQ 261218 540C : Instrument" as i0 #fff6dc {
+  name = QQQ 540 call, 18 Dec 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 540
+  expiry = 2026-12-18
+}
+object "O000065 : Order" as O000065 {
+  side = BUY
+  type = MARKET
+  quantity = 4
+  sent = 13 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000065 {
+  quantity = 4
+  average price = 20.52
+  commission = 2.6
+  settles = 2026-11-16
+}
+O000065 -right-> fO000065 : filled by
+i0 --> O000065 : trades
+object "EXERCISE : Settlement" as s00 #e3f5e8 {
+  date = 2026-12-21
+  text = 400 QQQ bought at 540
+}
+O000065 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -8,208
+  fees = 2.6
+}
+s00 --> p0
+note bottom of p0
+4 contracts are 400 shares. The premium is
+gone, but the shares cost 540 each.
+end note
+@enduml

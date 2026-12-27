@@ -1,0 +1,53 @@
+@startuml
+!include ../style.iuml
+title A target that was reached
+object "10YF7 : Instrument" as i0 #fff6dc {
+  name = Micro 10-year yield
+  tick = 0.001
+  lot = 1 contract
+  multiplier = 1,000
+  expiry = 2027-01-29
+}
+object "O000088 : Order" as O000088 {
+  side = BUY
+  type = MARKET
+  quantity = 10
+  sent = 04 Dec, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000088 {
+  quantity = 10
+  average price = 3.937
+  commission = 5
+  settles = 2026-12-07
+}
+O000088 -right-> fO000088 : filled by
+i0 --> O000088 : trades
+object "O000089 : Order" as O000089 {
+  side = SELL
+  type = LIMIT
+  quantity = 10
+  limit_price = 4.173
+  sent = 04 Dec, 11:40
+  status = FILLED
+  sent by = A0007
+}
+object "1 fill : Fill" as fO000089 {
+  quantity = 10
+  average price = 4.187
+  commission = 5
+  settles = 2026-12-17
+}
+O000089 -right-> fO000089 : filled by
+O000088 --> O000089 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 2,500
+  fees = 10
+}
+O000089 --> p0
+note bottom of p0
+The target waited at 4.173. The yield jumped
+past it, so it filled at a better 4.187.
+end note
+@enduml

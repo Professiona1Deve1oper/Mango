@@ -1,0 +1,41 @@
+@startuml
+!include ../style.iuml
+title Yields down, held to expiry
+object "10YX6 : Instrument" as i0 #fff6dc {
+  name = Micro 10-year yield
+  tick = 0.001
+  lot = 1 contract
+  multiplier = 1,000
+  expiry = 2026-11-30
+}
+object "O000061 : Order" as O000061 {
+  side = SELL
+  type = MARKET
+  quantity = 30
+  sent = 10 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000061 {
+  quantity = 30
+  average price = 4.205
+  commission = 15
+  settles = 2026-11-12
+}
+O000061 -right-> fO000061 : filled by
+i0 --> O000061 : trades
+object "EXPIRY : Settlement" as s00 #e3f5e8 {
+  date = 2026-12-01
+  text = Settled at 4.0125
+}
+O000061 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 5,775
+  fees = 15
+}
+s00 --> p0
+note bottom of p0
+Sold, so it gains when yields fall.
+Settled in cash on the last day.
+end note
+@enduml

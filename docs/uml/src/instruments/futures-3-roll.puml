@@ -1,0 +1,82 @@
+@startuml
+!include ../style.iuml
+title Rolling a hedge into the next contract
+object "ESZ6 : Instrument" as i0 #fff6dc {
+  name = E-mini S&P 500
+  tick = 0.25
+  lot = 1 contract
+  multiplier = 50
+  expiry = 2026-12-18
+}
+object "ESH7 : Instrument" as i1 #fff6dc {
+  name = E-mini S&P 500
+  tick = 0.25
+  lot = 1 contract
+  multiplier = 50
+  expiry = 2027-03-19
+}
+object "O000064 : Order" as O000064 {
+  side = SELL
+  type = MARKET
+  quantity = 4
+  sent = 12 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000064 {
+  quantity = 4
+  average price = 6,213
+  commission = 9
+  settles = 2026-11-13
+}
+O000064 -right-> fO000064 : filled by
+i0 --> O000064 : trades
+object "O000092 : Order" as O000092 {
+  side = BUY
+  type = MARKET
+  quantity = 4
+  sent = 09 Dec, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000092 {
+  quantity = 4
+  average price = 5,971
+  commission = 9
+  settles = 2026-12-10
+}
+O000092 -right-> fO000092 : filled by
+O000064 --> O000092 : later
+object "O000093 : Order" as O000093 {
+  side = SELL
+  type = MARKET
+  quantity = 3
+  sent = 09 Dec, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000093 {
+  quantity = 3
+  average price = 6,015.25
+  commission = 6.75
+  settles = 2026-12-10
+}
+O000093 -right-> fO000093 : filled by
+i1 --> O000093 : trades
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 48,400
+  fees = 18
+}
+O000092 --> p0
+object "still open : Position" as p1 #fdeee6 {
+  quantity = -3
+  average_price = 6,015.25
+  price now = 6,148.875
+  paper gain = -20,043.75
+  realized = 0
+  fees = 6.75
+}
+O000093 --> p1
+note bottom of p0
+The old contract is closed and the next one
+opened, to stay short past December.
+end note
+@enduml

@@ -1,0 +1,144 @@
+@startuml
+!include ../style.iuml
+title An iron condor that expired worthless
+object "SPY 261120 590P : Instrument" as i0 #fff6dc {
+  name = SPY 590 put, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 590
+  expiry = 2026-11-20
+}
+object "SPY 261120 600P : Instrument" as i1 #fff6dc {
+  name = SPY 600 put, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 600
+  expiry = 2026-11-20
+}
+object "SPY 261120 620C : Instrument" as i2 #fff6dc {
+  name = SPY 620 call, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 620
+  expiry = 2026-11-20
+}
+object "SPY 261120 630C : Instrument" as i3 #fff6dc {
+  name = SPY 630 call, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 630
+  expiry = 2026-11-20
+}
+object "O000048 : Order" as O000048 {
+  side = BUY
+  type = MARKET
+  quantity = 5
+  sent = 05 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000048 {
+  quantity = 5
+  average price = 1.21
+  commission = 3.25
+  settles = 2026-11-06
+}
+O000048 -down-> fO000048 : filled by
+i0 --> O000048 : trades
+object "O000050 : Order" as O000050 {
+  side = SELL
+  type = MARKET
+  quantity = 5
+  sent = 05 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000050 {
+  quantity = 5
+  average price = 3.06
+  commission = 3.25
+  settles = 2026-11-06
+}
+O000050 -down-> fO000050 : filled by
+i1 --> O000050 : trades
+object "O000051 : Order" as O000051 {
+  side = SELL
+  type = MARKET
+  quantity = 5
+  sent = 05 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000051 {
+  quantity = 5
+  average price = 4.8
+  commission = 3.25
+  settles = 2026-11-06
+}
+O000051 -down-> fO000051 : filled by
+i2 --> O000051 : trades
+object "O000049 : Order" as O000049 {
+  side = BUY
+  type = MARKET
+  quantity = 5
+  sent = 05 Nov, 10:35
+  status = FILLED
+}
+object "1 fill : Fill" as fO000049 {
+  quantity = 5
+  average price = 2.19
+  commission = 3.25
+  settles = 2026-11-06
+}
+O000049 -down-> fO000049 : filled by
+i3 --> O000049 : trades
+object "EXPIRY : Settlement" as s00 #e3f5e8 {
+  date = 2026-11-23
+  text = Expired worthless
+}
+fO000048 --> s00 : at the end
+object "EXPIRY : Settlement" as s10 #e3f5e8 {
+  date = 2026-11-23
+  text = Expired worthless
+}
+fO000050 --> s10 : at the end
+object "EXPIRY : Settlement" as s20 #e3f5e8 {
+  date = 2026-11-23
+  text = Expired worthless
+}
+fO000051 --> s20 : at the end
+object "EXPIRY : Settlement" as s30 #e3f5e8 {
+  date = 2026-11-23
+  text = Expired worthless
+}
+fO000049 --> s30 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -605
+  fees = 3.25
+}
+s00 --> p0
+object "closed : Position" as p1 #fdeee6 {
+  quantity = 0
+  realized = 1,530
+  fees = 3.25
+}
+s10 --> p1
+object "closed : Position" as p2 #fdeee6 {
+  quantity = 0
+  realized = 2,400
+  fees = 3.25
+}
+s20 --> p2
+object "closed : Position" as p3 #fdeee6 {
+  quantity = 0
+  realized = -1,095
+  fees = 3.25
+}
+s30 --> p3
+note bottom of p0
+SPY ended between 600 and 620, so all
+of the premium is kept: 2,230 before fees.
+end note
+@enduml

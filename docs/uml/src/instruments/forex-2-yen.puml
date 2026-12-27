@@ -1,0 +1,49 @@
+@startuml
+!include ../style.iuml
+title Yen: the profit is not in dollars
+object "USD/JPY : Instrument" as i0 #fff6dc {
+  name = Japanese yen
+  tick = 0.001
+  lot = 1,000 USD
+  multiplier = 1
+}
+object "O000016 : Order" as O000016 {
+  side = SELL
+  type = MARKET
+  quantity = 1,000,000
+  sent = 26 Oct, 13:50
+  status = FILLED
+}
+object "2 fills : Fill" as fO000016 {
+  quantity = 1,000,000
+  average price = 150.253664
+  commission = 0
+  settles = 2026-10-28
+}
+O000016 -right-> fO000016 : filled by
+i0 --> O000016 : trades
+object "O000052 : Order" as O000052 {
+  side = BUY
+  type = MARKET
+  quantity = 1,000,000
+  sent = 05 Nov, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000052 {
+  quantity = 1,000,000
+  average price = 150.399
+  commission = 0
+  settles = 2026-11-09
+}
+O000052 -right-> fO000052 : filled by
+O000016 --> O000052 : later
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -982.57
+}
+O000052 --> p0
+note bottom of p0
+The loss is in yen, and Mango turns it into
+dollars at the price of the day.
+end note
+@enduml

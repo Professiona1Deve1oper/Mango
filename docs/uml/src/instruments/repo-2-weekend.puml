@@ -1,0 +1,45 @@
+@startuml
+!include ../style.iuml
+title Lending overnight, on a Friday
+object "REPO GC O/N 23Oct26 : Instrument" as i0 #fff6dc {
+  name = Overnight repo, Any US Treasury
+  tick = 0.005
+  lot = 1,000,000 USD cash
+  multiplier = 0.00008333
+  start_date = 2026-10-23
+  end_date = 2026-10-26
+  haircut = 2%
+}
+object "O000013 : Order" as O000013 {
+  side = SELL
+  type = MARKET
+  quantity = 20,000,000
+  sent = 23 Oct, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000013 {
+  quantity = 20,000,000
+  average price = 3.695
+  commission = 0
+  settles = 2026-10-23
+  interest = 6,158.33
+}
+O000013 -right-> fO000013 : filled by
+i0 --> O000013 : trades
+object "REPO_END : Settlement" as s00 #e3f5e8 {
+  date = 2026-10-26
+  text = Cash returned
+  interest = 6,158.33
+}
+O000013 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 0
+  interest = 6,158.33
+}
+s00 --> p0
+note bottom of p0
+Friday to Monday is three nights,
+and interest runs on all of them.
+end note
+@enduml

@@ -1,0 +1,53 @@
+@startuml
+!include ../style.iuml
+title Apple: buy, then sell some
+object "AAPL : Instrument" as i0 #fff6dc {
+  name = Apple
+  tick = 0.01
+  lot = 1 share
+  multiplier = 1
+}
+object "O000001 : Order" as O000001 {
+  side = BUY
+  type = MARKET
+  quantity = 1,000
+  sent = 21 Oct, 10:35
+  status = FILLED
+}
+object "3 fills : Fill" as fO000001 {
+  quantity = 1,000
+  average price = 229.91526
+  commission = 5
+  settles = 2026-10-22
+}
+O000001 -right-> fO000001 : filled by
+i0 --> O000001 : trades
+object "O000071 : Order" as O000071 {
+  side = SELL
+  type = MARKET
+  quantity = 400
+  sent = 20 Nov, 11:40
+  status = FILLED
+}
+object "2 fills : Fill" as fO000071 {
+  quantity = 400
+  average price = 248.0758
+  commission = 2
+  settles = 2026-11-23
+}
+O000071 -right-> fO000071 : filled by
+O000001 --> O000071 : later
+object "still open : Position" as p0 #fdeee6 {
+  quantity = 600
+  average_price = 229.91526
+  price now = 243.525
+  paper gain = 8,165.84
+  realized = 7,264.22
+  fees = 7
+}
+O000071 --> p0
+note bottom of p0
+The average price stays at what was paid.
+Only sales turn paper gains into real ones.
+end note
+@enduml

@@ -1,0 +1,45 @@
+@startuml
+!include ../style.iuml
+title Borrowing for a week
+object "REPO GC 1W 21Oct26 : Instrument" as i0 #fff6dc {
+  name = 1 week repo, Any US Treasury
+  tick = 0.005
+  lot = 1,000,000 USD cash
+  multiplier = 0.00019444
+  start_date = 2026-10-21
+  end_date = 2026-10-28
+  haircut = 2%
+}
+object "O000006 : Order" as O000006 {
+  side = BUY
+  type = MARKET
+  quantity = 5,000,000
+  sent = 21 Oct, 13:50
+  status = FILLED
+}
+object "1 fill : Fill" as fO000006 {
+  quantity = 5,000,000
+  average price = 3.68
+  commission = 0
+  settles = 2026-10-21
+  interest = 3,577.78
+}
+O000006 -right-> fO000006 : filled by
+i0 --> O000006 : trades
+object "REPO_END : Settlement" as s00 #e3f5e8 {
+  date = 2026-10-28
+  text = Cash repaid
+  interest = -3,577.78
+}
+O000006 --> s00 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = 0
+  interest = -3,577.78
+}
+s00 --> p0
+note bottom of p0
+Buying a repo borrows cash.
+5,000,000 x 3.68% x 7 / 360.
+end note
+@enduml

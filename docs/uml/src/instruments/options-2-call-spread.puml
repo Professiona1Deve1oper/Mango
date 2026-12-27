@@ -1,0 +1,76 @@
+@startuml
+!include ../style.iuml
+title A bull call spread, held to expiry
+object "NVDA 261120 145C : Instrument" as i0 #fff6dc {
+  name = NVDA 145 call, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 145
+  expiry = 2026-11-20
+}
+object "NVDA 261120 155C : Instrument" as i1 #fff6dc {
+  name = NVDA 155 call, 20 Nov 2026
+  tick = 0.01
+  lot = 1 contract
+  multiplier = 100
+  strike = 155
+  expiry = 2026-11-20
+}
+object "O000018 : Order" as O000018 {
+  side = BUY
+  type = MARKET
+  quantity = 10
+  sent = 27 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000018 {
+  quantity = 10
+  average price = 5.69
+  commission = 6.5
+  settles = 2026-10-28
+}
+O000018 -right-> fO000018 : filled by
+i0 --> O000018 : trades
+object "O000019 : Order" as O000019 {
+  side = SELL
+  type = MARKET
+  quantity = 10
+  sent = 27 Oct, 11:40
+  status = FILLED
+}
+object "1 fill : Fill" as fO000019 {
+  quantity = 10
+  average price = 2.43
+  commission = 6.5
+  settles = 2026-10-28
+}
+O000019 -right-> fO000019 : filled by
+i1 --> O000019 : trades
+object "EXERCISE : Settlement" as s00 #e3f5e8 {
+  date = 2026-11-23
+  text = 1000 NVDA bought at 145
+}
+O000018 --> s00 : at the end
+object "ASSIGNMENT : Settlement" as s10 #e3f5e8 {
+  date = 2026-11-23
+  text = 1000 NVDA sold at 155
+}
+O000019 --> s10 : at the end
+object "closed : Position" as p0 #fdeee6 {
+  quantity = 0
+  realized = -5,690
+  fees = 6.5
+}
+s00 --> p0
+object "closed : Position" as p1 #fdeee6 {
+  quantity = 0
+  realized = 2,430
+  fees = 6.5
+}
+s10 --> p1
+note bottom of p0
+Both ended in the money: buy at 145 and
+sell at 155, for 10.00 a share.
+end note
+@enduml
