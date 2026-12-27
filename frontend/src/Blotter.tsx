@@ -193,7 +193,7 @@ function CloseAll({ count, onDone, onError }: {
 
 /** Tickets for the futures trade that best offsets the book's stock delta or DV01. */
 function Hedges({ snapshot, instruments, onTicket }: Pick<Props, "snapshot" | "instruments" | "onTicket">) {
-  const { account, market } = snapshot;
+  const { account, market, limits } = snapshot;
   const hedges = (
     [
       ["stock delta", "ES", account.stock_delta, "stock_delta"],
@@ -206,19 +206,24 @@ function Hedges({ snapshot, instruments, onTicket }: Pick<Props, "snapshot" | "i
     });
     const each = Number(future?.analytics?.[field] ?? 0);
     const contracts = each ? Math.round(-Number(total) / each) : 0;
-    return future && contracts ? [{ label, symbol: future.quote.symbol, contracts }] : [];
+    if (!future || !contracts) return [];
+    // A single order may be too small for all of it. The rest then takes further ones.
+    const most = Math.floor(Number(limits.by_asset.FUTURE.max_order_usd) / Number(future.analytics!.exposure));
+    const size = Math.min(Math.abs(contracts), most);
+    return size ? [{ label, symbol: future.quote.symbol, contracts, size }] : [];
   });
   if (!hedges.length) return null;
   return (
     <div className="hedges">
-      {hedges.map(({ label, symbol, contracts }) => {
+      {hedges.map(({ label, symbol, contracts, size }) => {
         const side = contracts > 0 ? "BUY" : "SELL";
-        const size = String(Math.abs(contracts));
+        const whole = Math.abs(contracts);
         return (
           <span key={label}>
             <span className="muted">Hedge {label}</span>{" "}
-            <button className="action" onClick={() => onTicket(symbol, side, size)}>
-              {side === "BUY" ? "Buy" : "Sell"} {quantity(size)} {symbol}…
+            <button className="action" onClick={() => onTicket(symbol, side, String(size))}
+              title={size < whole ? "As much as one order may be, by your risk limits" : undefined}>
+              {side === "BUY" ? "Buy" : "Sell"} {quantity(size)}{size < whole && ` of ${quantity(whole)}`} {symbol}…
             </button>
           </span>
         );
