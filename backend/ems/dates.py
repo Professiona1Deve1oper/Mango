@@ -10,6 +10,8 @@ from datetime import date, datetime, timedelta
 from functools import cache
 from zoneinfo import ZoneInfo
 
+from .clock import now
+
 NEW_YORK = ZoneInfo("America/New_York")
 MONDAY, THURSDAY, FRIDAY = 0, 3, 4
 
@@ -80,7 +82,7 @@ def roll_back(d: date) -> date:
 
 def trade_date() -> date:
     """Today in New York, or the next trading day when the market is closed."""
-    return trade_date_at(datetime.now(NEW_YORK))
+    return trade_date_at(now())
 
 
 def trade_date_at(moment: datetime) -> date:

@@ -7,19 +7,26 @@ import uvicorn
 
 from .alpaca import AlpacaPaper
 from .app import WrongDatabase, create_app
+from .example import build as build_example
 from .store import Store
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 KEYS = ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")
 
+example = sys.argv[1:] == ["--example"]
+if sys.argv[1:] and not example:
+    sys.exit("Usage: python -m ems [--example]")
 key, secret = (os.environ.get(name, "").strip() for name in KEYS)
 if bool(key) != bool(secret):
     sys.exit(f"Set both {KEYS[0]} and {KEYS[1]} to use Alpaca, or neither.")
-broker = AlpacaPaper(key, secret) if key else None
+broker = AlpacaPaper(key, secret) if key and not example else None
 
 # Apart from each other, so made-up trades never mix with those at Alpaca.
 default = DATA / ("alpaca-paper.db" if broker else "mango.db")
-path = Path(os.environ.get("MANGO_DB", default))
+path = DATA / "example.db" if example else Path(os.environ.get("MANGO_DB", default))
+if example and not path.exists():
+    print("Making the example account. This takes about 20 seconds, and only happens once.")
+    build_example(path)
 
 try:
     app = create_app(store=Store(path), broker=broker)

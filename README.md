@@ -72,7 +72,15 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 cd backend && .venv/bin/python -m ems
 ```
 
-Then open http://127.0.0.1:8000. On Windows, use `.venv\Scripts\` in place of
+Then open http://127.0.0.1:8000. To look around in an account that already has two months of
+made-up trades in every product, start it like this instead. It is kept apart from your own
+account, and you can delete `data/example.db` to get a new one:
+
+```bash
+cd backend && .venv/bin/python -m ems --example
+```
+
+On Windows, use `.venv\Scripts\` in place of
 `.venv/bin/`. The API reference is at http://127.0.0.1:8000/docs.
 
 To work on the frontend, leave the backend running, run `npm run dev` in

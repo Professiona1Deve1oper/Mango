@@ -1,19 +1,17 @@
 """Core types. Money, prices and quantities are Decimal throughout."""
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from .clock import now
+
 ZERO = Decimal(0)
 DEALER_VENUE = "SIM-DEALERS"  # where accepted dealer quotes trade
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
 
 
 class AssetClass(StrEnum):
